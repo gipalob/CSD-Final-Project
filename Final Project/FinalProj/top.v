@@ -21,5 +21,13 @@
 module top(
     );
 
+    //inst picoblaze
+
+
+
+    //inst audio codec
+    
+    //inst ram state machine, wire to codec
+
 
 endmodule
