@@ -21,6 +21,18 @@
 module top(
     );
 
+    //inst OLED screen - should (fingers crossed) be a verilog black box for the imported VHDL module.
+    PmodOLEDCtrl oled_inst(
+        .CLK(OLEDclk),
+        .RST(OLEDreset),
+        .SDIN(oled_clk),
+        .SCLK(oled_data),
+        .DC(), // Data/Command select- 0 = Command, 1 = Data
+        .RES(), // HW level reset
+        .VBAT(), // Enables / Controls power to OLED charge pump (power supply)
+        .VDD() // "powers oled logic" according to chatgpt
+    );
+
     //inst picoblaze
 
 
