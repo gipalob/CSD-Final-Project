@@ -122,7 +122,7 @@ CONSTANT ascii_TICK       , 60    ; ascii code
 CONSTANT ascii_a          , 61    ; ascii code
 CONSTANT ascii_b          , 62    ; ascii code
 CONSTANT ascii_c          , 63    ; ascii code
-CONSTANT ascii_d          , 64    ; ascii code
+CONSTANT ascii_d          , 64    ; ascii co
 CONSTANT ascii_e          , 65    ; ascii code
 CONSTANT ascii_f          , 66    ; ascii code
 CONSTANT ascii_g          , 67    ; ascii code
