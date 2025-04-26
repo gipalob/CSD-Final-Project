@@ -18,6 +18,10 @@
 // Additional Comments: 
 //
 //////////////////////////////////////////////////////////////////////////////////
+//	THIS MODULE IS A STUB FOR PmodOLEDCtrl.ngc.
+// IF WE'RE HAVING ISSUES, THE PROJECT HELD IN FinalProj/Anvyl_OLED/project MUST BE MODIFIED, Synthesize - XST -> Generate Post-Synthesis Simulation Model, THEN RE-IMPORT PmodOLEDCtrl.ngc.
+// ISE WILL ASSOCIATE THIS STUB TO THE NEW NETLIST.
+	//Just a P.I.T.A., because Digilent's project examples are written in VHDL. this is how it is :(
 module PmodOLEDCtrl(
     input CLK,
     input RST,
@@ -26,6 +30,9 @@ module PmodOLEDCtrl(
     output DC,
     output RES,
     output VBAT,
-    output VDD
+    output VDD,
+
+    input new_data,
+    input disp_data[511:0]
     );
 endmodule
