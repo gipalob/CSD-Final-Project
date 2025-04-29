@@ -33,11 +33,15 @@ module sockit_top (
     inout  AUD_I2C_SDAT,
 
     output AUD_MUTE,
-	 output PLL_LOCKED,
+	output PLL_LOCKED,
 	 
     input  [3:0] KEY,
     input  [3:0] SW,
-    output [3:0] LED
+    output [3:0] LED,
+
+
+    input [15:0] audio_input,
+    output [15:0] audio_output
 );
 
 wire reset = !KEY[0];
@@ -46,8 +50,8 @@ wire audio_clk;
 
 wire [1:0] sample_end;
 wire [1:0] sample_req;
-wire [15:0] audio_output;
-wire [15:0] audio_input;
+// wire [15:0] audio_output;
+// wire [15:0] audio_input;
 
 // Clock PLL that synthesizes two frequencies: 50 MHz and 11.2896 MHz
 // Input 100 MHz 
@@ -92,13 +96,13 @@ audio_codec ac (
 // (1) Sine wave mode (tone)  SW7 UP
 // (2) Playback mode (feedback from LINE IN to LINE OUT) SW6 UP
 
-audio_effects ae (
-	  .clk (audio_clk),
-    .sample_end (sample_end[1]),
-    .sample_req (sample_req[1]),
-    .audio_output (audio_output),
-    .audio_input  (audio_input),
-    .control (SW)
-);
+// audio_effects ae (
+// 	  .clk (audio_clk),
+//     .sample_end (sample_end[1]),
+//     .sample_req (sample_req[1]),
+//     .audio_output (audio_output),
+//     .audio_input  (audio_input),
+//     .control (SW)
+// );
 
 endmodule
