@@ -19,6 +19,8 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 module StateController(
+    input clk,
+    input reset,
     );
 
     //From 'Final project considerations'
@@ -30,13 +32,46 @@ module StateController(
 
     //WIRES FOR RAM INTERFACE WRAPPER AND AUDIO CODEC NEEDED
 
+    wire [25:0] address;
+    wire [31:0] data_in;
+    wire [31:0] data_out;
+    wire write_enable, read_request, read_ack;
+    wire rd_data_pres;
+    wire rdy;
+
 	ram_interface_wrapper ramControl(
-		.address(), .data_in(), .write_enable(), .read_request(), .read_ack(), .data_out(), .reset(), .clk(), 
-		.hw_ram_rasn(), .hw_ram_casn(), .hw_ram_wen(), .hw_ram_ba(), .hw_ram_udqs_p(), .hw_ram_udqs_n(), 
-		.hw_ram_ldqs_p(), .hw_ram_ldqs_n(), .hw_ram_udm(), .hw_ram_ldm(), .hw_ram_ck(), .hw_ram_ckn(), 
-		.hw_ram_cke(), .hw_ram_odt(), .hw_ram_ad(), .hw_ram_dq(), .hw_rzq_pin(), .hw_zio_pin(), 
-		.clkout(), .sys_clk(), .rdy(), .rd_data_pres(),
-		.max_ram_address(), .ledRAM()
+		.address(write_address),
+        .data_in(data_in),
+        .write_enable(write_enable),
+        .read_request(read_request),
+        .read_ack(read_ack),
+        .data_out(data_out),
+        .reset(reset),
+        .clk(clk),
+        .hw_ram_rasn(),
+        .hw_ram_casn(),
+        .hw_ram_wen(),
+        .hw_ram_ba(),
+        .hw_ram_udqs_p(),
+        .hw_ram_udqs_n(),
+        .hw_ram_ldqs_p(),
+        .hw_ram_ldqs_n(),
+        .hw_ram_udm(),
+        .hw_ram_ldm(),
+        .hw_ram_ck(),
+        .hw_ram_ckn(),
+        .hw_ram_cke(),
+        .hw_ram_odt(),
+        .hw_ram_ad(),
+        .hw_ram_dq(),
+        .hw_rzq_pin(),
+        .hw_zio_pin(),
+        .clkout(),
+        .sys_clk(),
+        .rdy(rdy),
+        .rd_data_pres(rd_data_pres),
+        .max_ram_address(),
+        .ledRAM()
 	);
 
     sockit_top audioCodec(
@@ -66,10 +101,82 @@ module StateController(
         .audio_output() // [15:0]
     );
 
+    // Dummy State Logic: 00 = IDLE, 01 = WRITE, 10 = READ
+    reg [1:0] state;
+    reg [31:0] read_data;
 
+    localparam IDLE = 2'b00,
+    WRITE = 2'b01,
+    READ = 2'b10,
+    DONE = 2'b11;
 
+    state <= IDLE;
+    
+    // USING THE RAM:
 
-    //state machine here :3
+    // TO WRITE TO MEMORY:
+    // - Set address to mem address
+    // - Set data_in to input
+    // - Set start_write and rdy to 1
+    // - Completed when write_done is high
 
+    // TO READ FROM MEMORY:
+    // - Set address to mem address
+    // - Set start_read and rdy to 1
+    // - Completed when read_done is high
+    // - Find stored value inside read_data
+    
+    always @(posedge clk or posedge reset) begin
+        if (reset) begin
+            state <= IDLE;
+            address <= 26'b0;
+            data_in <= 32'b0;
+            write_enable <= 1'b0;
+            read_request <= 1'b0;
+            write_done <= 1'b0;
+            read_done <= 1'b0;
+        end 
+        else begin
+            case (state)
+                IDLE: begin
+                    write_done <= 1'b0;
+                    read_done <= 1'b0;
+                    if (start_write && rdy) begin
+                        state <= WRITE;
+                    end
+                    else if (start_read && rdy) begin
+                        state <= READ;
+                        address <= 26'b0;
+                    end
+                end
+
+                WRITE: begin
+                    if (rdy) begin
+                        write_enable <= 1'b1;
+                        state <= DONE;
+                    end
+                end
+
+                READ: begin
+                    if (rdy) begin
+                        read_request <= 1'b1;
+                        if (read_ack) begin
+                            read_data <= data_out;
+                            state <= DONE;
+                        end
+                    end
+                end
+
+                DONE: begin
+                    write_enable <= 1'b0;
+                    read_request <= 1'b0;
+                    if (start_write) write_done <= 1'b1;
+                    if (start_read) read_done <= 1'b1;
+                    start_write <= 1'b0;
+                    start_read <= 1'b0;
+                    state <= IDLE;
+                end
+            endcase
+        end
 
 endmodule
