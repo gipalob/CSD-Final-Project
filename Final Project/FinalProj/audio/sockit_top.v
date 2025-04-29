@@ -1,10 +1,6 @@
 //
 // Demo of Analog Devices SSM2603 audio codec
 // Digilent Anvyl Board
-// Source: Github: https://github.com/zhemao/rtaudio_effects/tree/part8
-// https://zhehaomao.com/blog/fpga/2014/01/15/sockit-8.html
-//
-// Srinivas Katkoori 20 Apr 2018
 //
 // To hear the results of the test hardware on the FPGA, 
 // plug your speakers into the green audio port 
