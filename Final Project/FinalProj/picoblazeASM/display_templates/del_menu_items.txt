@@ -1,0 +1,4 @@
+-- menu item1 (from menu_items label)
+-- menu item2 (from menu_items label)
+-B3/B4||Up/Down-
+-B1/B0||Sel/Hom-

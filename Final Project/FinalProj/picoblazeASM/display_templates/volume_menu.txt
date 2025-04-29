@@ -1,0 +1,4 @@
+-Volume Control-
+|| Vol: NN/16 ||      
+BTN3/2 | Up/Down
+BTN0   | Home   

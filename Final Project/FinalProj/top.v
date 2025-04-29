@@ -56,6 +56,20 @@ module top(
 	// TX does not need a wire, as it is fed directly by pb_out_port
 	wire	[7:0]	uart_rx_data;
 
+	// Custom Picoblaze i/o - 
+	// inputs:
+	wire [7:0] numAudioFiles; //how many recordings are currently stored in the ram
+	wire [7:0] curVolumeLevel; //what the current audio level is
+	wire [7:0] stopRecording; //indicate to picoblaze to stop recording; max audiofile len met - raise to 0xFF if out of space  
+
+	//outputs
+	wire [7:0] selAudioFile;   // which audio file was selected for playback / deletion
+	wire [7:0] newVolumeLevel; // what the new volume level is
+	wire [7:0] newAudioFile;   // new audio file is being selected for recording - will be rasied to 0xFF when user starts recording
+	wire [7:0] delAudioFile;   // the index on selAudioFile is to be deleted - will be raised to 0xFF to indicate deletion of selAudioFile
+	wire [7:0] playAudioFile;  // play recording at index selAudioFile - will be raised to 0xFF to indicate playback requested
+	wire [7:0] delAllFiles;    // delete all audio recordings - will be raised to 0xFF to indicate deletion of all files requested 
+ 
     // LED wires
 	wire write_to_leds;
 	wire led_reset;
@@ -109,8 +123,11 @@ module top(
 
 
     //inst OLED screen - should (fingers crossed) be a verilog black box / stub for the imported netlist generated from VHDL project.
-	reg new_oled_data_pres;
+	wire new_oled_data_pres;
 	reg [511:0] new_oled_data;
+	reg [5:0] buffer_idx;
+
+
     PmodOLEDCtrl oled_inst(
         .CLK(clk),
         .RST(reset),
@@ -157,33 +174,49 @@ module top(
 	// These signals are effectively "write enable" lines for the UART and LED
 	// Driver modules. They must be asserted when PB is outputting to the
 	// corresponding port
-	assign write_to_leds = pb_write_strobe & (pb_port_id == 8'h01);
-	assign write_to_uart = pb_write_strobe & (pb_port_id == 8'h03);
-	//
-	// Handle PicoBlaze Input Port Logic
-	// Input Ports:
-	// * switches_in : port 00
-	// * uart_data_rx : port 02
-	// * uart_data_present : port 04 (1-bit, assigned to LSB)
-	// * uart_buffer_full: port 05 (1-bit, assigned to LSB)
-	//
-	// This process block gets the value of the requested input port device
-	// and passes it to PBs in_port. When PB is not requestng data from
-	// a valid input port, set the input to static 0.
-	always @(posedge clk or posedge pb_reset)
-	begin
+	
+	//raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
+	assign new_oled_data_pres = pb_write_strobe & (pb_port_id == 8'h17) & (pb_out_port == 8'hFF);
+
+	//manage picoblaze I/O ports, frame buffer writing
+	always @(posedge clk or posedge pb_reset) begin
 		if(pb_reset) begin
 			pb_in_port <= 0;
 			read_from_uart <= 0;
+			new_oled_data <= 512'b0;
 		end else begin
 			// Set pb input port to appropriate value
 			case(pb_port_id)
+				//POPULATE OUTPUTS FROM PICOBLAZE
+				8'h10: selAudioFile <= pb_out_port;
+				8'h11: newVolumeLevel <= pb_out_port;
+				8'h12: newAudioFile <= pb_out_port;
+				8'h13: delAudioFile <= pb_out_port;
+				8'h14: playAudioFile <= pb_out_port;
+				8'h15: delAllFiles <= pb_out_port;
+				// 8'h16 is OLED data
+				// 8'h17 is picoblaze flag for framebuff outp done
+
+				//INPUTS TO PICOBLAZE
 				8'h00: pb_in_port <= switches;
 				8'h02: pb_in_port <= uart_rx_data;
 				8'h04: pb_in_port <= {7'b0000000,uart_data_present};
 				8'h05: pb_in_port <= {7'b0000000,uart_buffer_full};
+				8'h06: pb_in_port <= numAudioFiles;
+				8'h07: pb_in_port <= curVolumeLevel;
+				8'h08: pb_in_port <= stopRecording;
 				default: pb_in_port <= 8'h00;
 			endcase
+
+			if (pb_write_strobe && (pb_port_id == 8'h16)) begin
+				new_oled_data[(buffer_idx*8) +:8] <= pb_out_port;
+				buffer_idx <= buffer_idx + 1;
+				
+				if (buffer_idx == 63) begin
+					buffer_idx <= 0;
+				end
+			end
+
 			// Set up acknowledge/enable signals.
 			//
 			// Some modules, such as the UART, need confirmation that the data

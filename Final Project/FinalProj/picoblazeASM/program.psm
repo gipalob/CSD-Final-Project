@@ -9,6 +9,20 @@ CONSTANT uart_data_tx     , 03    ; UART transmit write port
 CONSTANT data_present     , 04    ; UART stat read port, lsb
 CONSTANT buffer_full      , 05    ; UART stat read port, lsb
 
+; custom inputs
+CONSTANT numAudioFiles_in , 06    ; number of audio files stored in memory (managed by codec / RAM state controller)
+CONSTANT curVolume_in     , 07    ; current volume level (0-16)
+CONSTANT stopRecording_in , 08    ; stop recording signal
+; custom outputs
+CONSTANT selAudioFile_out , 10    ; audio file selected to play in UI
+CONSTANT newVolume_out    , 11    ; new volume level (0-16)
+CONSTANT newAudioFlag_out , 12    ; flag for creating new audio file (0x00, 0xFF)
+CONSTANT delAudioFile_out , 13    ; delete audio file selAudioFile_out (0x00, 0xFF)
+CONSTANT playAudioFile_out, 14    ; play audio file selAudioFile_out (0x00, 0xFF)
+CONSTANT delAllFile_out   , 15    ; delete all audio files (0x00, 0xFF)
+CONSTANT char_out     , 16    ; ASCII character to add to framebuff in hex
+CONSTANT dispDone_out     , 17    ; flag to indicate entire display has been written (0x00, 0xFF)
+
 ;================================================================
 ; Useful constant declarations...
 ;================================================================
@@ -159,202 +173,590 @@ CONSTANT ascii_DEL        , 7F    ; ascii code
 ;       Old documentation says it is 1024. This is now incorrect.
 ;================================================================
 
-cold_start:     
-    LOAD s0, s0            
-    LOAD s0, ascii_1
-    STORE s0, 00
-    LOAD s0, ascii_RPAREN  ; Closing parenthesis for "1"
-    STORE s0, 01
-    LOAD s0, ascii_SPACE
-    STORE s0, 02
-    LOAD s0, ascii_P
-    STORE s0, 03
-    LOAD s0, ascii_l
-    STORE s0, 04
-    LOAD s0, ascii_a
-    STORE s0, 05
-    LOAD s0, ascii_y
-    STORE s0, 06
-    LOAD s0, ascii_SPACE
-    STORE s0, 07
-    LOAD s0, ascii_a
-    STORE s0, 08
-    LOAD s0, ascii_SPACE
-    STORE s0, 09
-    LOAD s0, ascii_m
-    STORE s0, 10
-    LOAD s0, ascii_e
-    STORE s0, 11
-    LOAD s0, ascii_s
-    STORE s0, 12
-    LOAD s0, ascii_s
-    STORE s0, 13
-    LOAD s0, ascii_a
-    STORE s0, 14
-    LOAD s0, ascii_g
-    STORE s0, 15
-    LOAD s0, ascii_e
-    STORE s0, 16
-    LOAD s0, ascii_LF
-    STORE s0, 17
+conv_ascii:
+    ; -- Inputs --
+    ; s0: binary input (0–15)
+    ; -- Outputs --
+    ; s1: first ASCII character
+    ; s2: second ASCII character
 
-    LOAD s0, ascii_2
-    STORE s0, 18
-    LOAD s0, ascii_RPAREN  ; Closing parenthesis for "2"
-    STORE s0, 19
-    LOAD s0, ascii_SPACE
-    STORE s0, 20
-    LOAD s0, ascii_R
-    STORE s0, 21
-    LOAD s0, ascii_e
-    STORE s0, 22
-    LOAD s0, ascii_c
-    STORE s0, 23
-    LOAD s0, ascii_o
-    STORE s0, 24
-    LOAD s0, ascii_r
-    STORE s0, 25
-    LOAD s0, ascii_d
-    STORE s0, 26
-    LOAD s0, ascii_SPACE
-    STORE s0, 27
-    LOAD s0, ascii_m
-    STORE s0, 28
-    LOAD s0, ascii_e
-    STORE s0, 29
-    LOAD s0, ascii_s
-    STORE s0, 30
-    LOAD s0, ascii_s
-    STORE s0, 31
-    LOAD s0, ascii_a
-    STORE s0, 32
-    LOAD s0, ascii_g
-    STORE s0, 33
-    LOAD s0, ascii_e
-    STORE s0, 34
-    LOAD s0, ascii_LF
-    STORE s0, 35
+    ; Copy s0 to s3 to work on it
+    LOAD s3, s0
 
+    COMPARE s3, 10
+    JUMP C, less_than_10
+
+    ; Input is 10-15
+    ; First character = '1'
+    LOAD s1, ASCII_0
+    ADD s1, 1      ; s1 = '1'
+
+    ; Second character = ('0' + (input - 10))
+    SUB s3, 10
+    LOAD s2, ASCII_0
+    ADD s2, s3
+    RETURN
+
+    less_than_10:
+    ; Input is 0-9
+    ; First character = '0'
+    LOAD s1, ASCII_0
+
+    ; Second character = '0' + input
+    LOAD s2, ASCII_0
+    ADD s2, s3
+    RETURN
+
+
+flag_display: ;NOP for {s1} * 2 clock cycles to allow OLED ctrl to grab done signal
+    LOAD s0, s0
+    LOAD s0, 0xFF
+    OUTPUT s0, dispDone_out ; signal that display is done
+delay_loop:
+    SUB s1, 01
+    JUMP NZ, delay_loop
+    LOAD s0, 0x00
+    OUTPUT s0, dispDone_out ; reset flag
+    RETURN
+
+;=======================================================================================================
+; All display contents will be in ./display_templates/, check there for clarity on what each screen is
+;=======================================================================================================
+; load display contents for menu screen
+menu_screen:
+    LOAD s0, s0
+    LOAD s0, ascii_B ;DISPLAY L1 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
     LOAD s0, ascii_3
-    STORE s0, 36
-    LOAD s0, ascii_RPAREN  ; Closing parenthesis for "3"
-    STORE s0, 37
+    OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
-    STORE s0, 38
-    LOAD s0, ascii_D
-    STORE s0, 39
-    LOAD s0, ascii_e
-    STORE s0, 40
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_P
+    OUTPUT s0, char_out
     LOAD s0, ascii_l
-    STORE s0, 41
-    LOAD s0, ascii_e
-    STORE s0, 42
-    LOAD s0, ascii_t
-    STORE s0, 43
-    LOAD s0, ascii_e
-    STORE s0, 44
-    LOAD s0, ascii_SPACE
-    STORE s0, 45
-    LOAD s0, ascii_m
-    STORE s0, 46
-    LOAD s0, ascii_e
-    STORE s0, 47
-    LOAD s0, ascii_s
-    STORE s0, 48
-    LOAD s0, ascii_s
-    STORE s0, 49
+    OUTPUT s0, char_out
     LOAD s0, ascii_a
-    STORE s0, 50
-    LOAD s0, ascii_g
-    STORE s0, 51
-    LOAD s0, ascii_e
-    STORE s0, 52
-    LOAD s0, ascii_LF
-    STORE s0, 53
-
-    LOAD s0, ascii_4
-    STORE s0, 54
-    LOAD s0, ascii_RPAREN  ; Closing parenthesis for "4"
-    STORE s0, 55
+    OUTPUT s0, char_out
+    LOAD s0, ascii_y
+    OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
-    STORE s0, 56
-    LOAD s0, ascii_D
-    STORE s0, 57
-    LOAD s0, ascii_e
-    STORE s0, 58
-    LOAD s0, ascii_l
-    STORE s0, 59
-    LOAD s0, ascii_e
-    STORE s0, 60
-    LOAD s0, ascii_t
-    STORE s0, 61
-    LOAD s0, ascii_e
-    STORE s0, 62
-    LOAD s0, ascii_SPACE
-    STORE s0, 63
-    LOAD s0, ascii_a
-    STORE s0, 64
-    LOAD s0, ascii_l
-    STORE s0, 65
-    LOAD s0, ascii_l
-    STORE s0, 66
-    LOAD s0, ascii_SPACE
-    STORE s0, 67
-    LOAD s0, ascii_m
-    STORE s0, 68
-    LOAD s0, ascii_e
-    STORE s0, 69
-    LOAD s0, ascii_s
-    STORE s0, 70
-    LOAD s0, ascii_s
-    STORE s0, 71
-    LOAD s0, ascii_a
-    STORE s0, 72
-    LOAD s0, ascii_g
-    STORE s0, 73
-    LOAD s0, ascii_e
-    STORE s0, 74
-    LOAD s0, ascii_LF
-    STORE s0, 75
-
-    LOAD s0, ascii_5
-    STORE s0, 76
-    LOAD s0, ascii_RPAREN  ; Closing parenthesis for "5"
-    STORE s0, 77
-    LOAD s0, ascii_SPACE
-    STORE s0, 78
-    LOAD s0, ascii_V
-    STORE s0, 79
-    LOAD s0, ascii_o
-    STORE s0, 80
-    LOAD s0, ascii_l
-    STORE s0, 81
-    LOAD s0, ascii_u
-    STORE s0, 82
-    LOAD s0, ascii_m
-    STORE s0, 83
-    LOAD s0, ascii_e
-    STORE s0, 84
-    LOAD s0, ascii_SPACE
-    STORE s0, 85
-    LOAD s0, ascii_c
-    STORE s0, 86
-    LOAD s0, ascii_o
-    STORE s0, 87
-    LOAD s0, ascii_n
-    STORE s0, 88
-    LOAD s0, ascii_t
-    STORE s0, 89
+    OUTPUT s0, char_out
     LOAD s0, ascii_r
-    STORE s0, 90
-    LOAD s0, ascii_o
-    STORE s0, 91
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PERIOD ;16 CHARS, END DISPLAY L1
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_B ;DISPLAY L2 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_2
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_R
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PERIOD
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_M
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PERIOD ;16 CHARS, END DISPLAY L2
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_B ;DISPLAY L3 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_1
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_D
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
     LOAD s0, ascii_l
-    STORE s0, 92
-    LOAD s0, ascii_
-    STORE s0, 93
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PERIOD
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_M
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s ;16 CHARS, END DISPLAY L3
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_B ;DISPLAY L4 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_0
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_V
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PERIOD
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_C
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l ;16 CHARS, END DISPLAY L4 - END DISPLAY
+    OUTPUT s0, char_out
+
+    LOAD s1, 03 ; hold new display flag for 6 clock cycles
+    CALL flag_display ; signal that display is done
+    RETURN
 
 
+
+; load display contents for playing / delete selection menu
+select_menu_bar:
+    LOAD s0, ascii_MINUS ;DISPLAY L3 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_3
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_4
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_U
+    OUTPUT s0, char_out
+    LOAD s0, ascii_p
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_D
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_w
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS ;16 CHARS, END DISPLAY L3
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_MINUS ;DISPLAY L4 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_1
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_0
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_S
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_H
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_m
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS ;16 CHARS, END DISPLAY L4 - END DISPLAY
+    OUTPUT s0, char_out
+
+    LOAD s1, 03 ; hold new display flag for 6 clock cycles
+    CALL flag_display ; signal that display is done
+    RETURN
+
+
+; load display contents for delete / play menu list items
+; This function will never call flag_display- this only prints upper two lines
+menu_items:
+
+    RETURN
+
+
+; load display contents for recording interface
+record_screen:
+    LOAD s0, s0
+    LOAD s0, ascii_MINUS ;DISPLAY L1 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_R
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_d
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_M
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PERIOD
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS ;16 CHARS, END DISPLAY L1
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_MINUS ;DISPLAY L2 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_3
+    OUTPUT s0, char_out
+    LOAD s0, ascii_COLON
+    OUTPUT s0, char_out
+    LOAD s0, ascii_S
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_a
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE ;16 CHARS, END DISPLAY L2
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_MINUS ;DISPLAY L3 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_2
+    OUTPUT s0, char_out
+    LOAD s0, ascii_COLON
+    OUTPUT s0, char_out
+    LOAD s0, ascii_S
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_p
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PLUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_S
+    OUTPUT s0, char_out
+    LOAD s0, ascii_a
+    OUTPUT s0, char_out
+    LOAD s0, ascii_v
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e ;16 CHARS, END DISPLAY L3
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_MINUS ;DISPLAY L4 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_0
+    OUTPUT s0, char_out
+    LOAD s0, ascii_COLON
+    OUTPUT s0, char_out
+    LOAD s0, ascii_H
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_m
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE ;16 CHARS, END DISPLAY L4 - END DISPLAY
+    OUTPUT s0, char_out
+
+    LOAD s1, 03 ; hold new display flag for 6 clock cycles
+    CALL flag_display ; signal that display is done
+    RETURN
+
+
+
+; load display contents for volume control 
+volume_menu:
+    LOAD s0, s0
+
+    LOAD s0, ascii_MINUS ;DISPLAY L1 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_V
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_u
+    OUTPUT s0, char_out
+    LOAD s0, ascii_m
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_C
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS ;16 CHARS, END DISPLAY L1
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_VBAR ;DISPLAY L2 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_V
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_COLON
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+
+    ; OUTPUT VOLUME ASCII CHARACTERS    
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s1, char_out
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s2, char_out
+    
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_1
+    OUTPUT s0, char_out
+    LOAD s0, ascii_5
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR ;16 CHARS, END DISPLAY L2
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_B ;DISPLAY L3 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_3
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_2
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_U
+    OUTPUT s0, char_out
+    LOAD s0, ascii_p
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_D
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_w
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n ;16 CHARS, END DISPLAY L3
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_B ;DISPLAY L4 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_0
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_H
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_m
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE ;16 CHARS, END DISPLAY L4 - END DISPLAY
+    OUTPUT s0, char_out
+    LOAD s1, 03 ; hold new display flag for 6 clock cycles
+    CALL flag_display ; signal that display is done
+    RETURN
+
+
+cold_start:     
+; Do we need a cold start anymore?
+
+
+play_control: ; function for playback menu - will call menu_items, select_menu_bar, wait for input to indicate playback
+    CALL menu_items
+    CALL select_menu_bar
+    ; 'wait for inp' code
+
+
+volume_control: ; function for volume control - will call volume_menu + write to UART, keep track of cur. vol. level
+    LOAD s0, s0
+    INPUT s0, curVolume_in
+    CALL conv_ascii ; populate s1, s2 with two characters indicating current volume level
+    CALL volume_menu
+
+    ; if BTN0 pressed, go home
+    ; if BTN3/BTN2 pressed: 
+        ; send new volume level to outp, 
+        ; nop a couple times to let curVolume inp change,
+        ; loop back to volume_control
+
+del_menu:       ; function for delete menu- will call menu_items, select_menu_bar, wait for input
+    CALL menu_items
+    CALL select_menu_bar
+    ; 'wait for inp' code
+
+home_screen:    ; function for home screen - will call menu_screen, wait for input
+    CALL menu_screen
+    ; 'wait for inp' code
 
 
 next_letter:

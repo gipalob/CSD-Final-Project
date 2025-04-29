@@ -1,0 +1,4 @@
+BTN3 - Play rec.
+BTN2 - Rec. Msg.
+BTN1 - Del. Msgs
+BTN0 - Vol. Ctrl
