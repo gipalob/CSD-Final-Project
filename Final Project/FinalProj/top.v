@@ -18,8 +18,7 @@
 // Additional Comments: 
 //
 //////////////////////////////////////////////////////////////////////////////////
-module top(
-    );
+module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
     // Top-level Inputs and Outputs
 	// These connect directly to FPGA pins via the pin map
 	//
@@ -28,6 +27,7 @@ module top(
 	input			clk;			// 100 MHz
 	// GPIO
 	input	[7:0]	switches;
+	input	[3:0]	buttons; //need to tie-in in UCF?
 	output	[7:0]	leds;
 	// RS232 Lines
 	input			rs232_rx;
@@ -205,6 +205,7 @@ module top(
 				8'h06: pb_in_port <= numAudioFiles;
 				8'h07: pb_in_port <= curVolumeLevel;
 				8'h08: pb_in_port <= stopRecording;
+				8'h09: pb_in_port <= {4'b0000, buttons};
 				default: pb_in_port <= 8'h00;
 			endcase
 

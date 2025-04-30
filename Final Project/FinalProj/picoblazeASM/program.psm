@@ -3,7 +3,8 @@
 ;================================================================
 
 CONSTANT switches         , 00    ; Switch read port
-CONSTANT leds	        , 01    ; LED write port
+CONSTANT buttons          , 09    ; Button read port
+CONSTANT leds	          , 01    ; LED write port
 CONSTANT uart_data_rx     , 02    ; UART receive read port
 CONSTANT uart_data_tx     , 03    ; UART transmit write port
 CONSTANT data_present     , 04    ; UART stat read port, lsb
@@ -20,7 +21,7 @@ CONSTANT newAudioFlag_out , 12    ; flag for creating new audio file (0x00, 0xFF
 CONSTANT delAudioFile_out , 13    ; delete audio file selAudioFile_out (0x00, 0xFF)
 CONSTANT playAudioFile_out, 14    ; play audio file selAudioFile_out (0x00, 0xFF)
 CONSTANT delAllFile_out   , 15    ; delete all audio files (0x00, 0xFF)
-CONSTANT char_out     , 16    ; ASCII character to add to framebuff in hex
+CONSTANT char_out         , 16    ; ASCII character to add to framebuff in hex
 CONSTANT dispDone_out     , 17    ; flag to indicate entire display has been written (0x00, 0xFF)
 
 ;================================================================
@@ -223,7 +224,7 @@ delay_loop:
 ; All display contents will be in ./display_templates/, check there for clarity on what each screen is
 ;=======================================================================================================
 ; load display contents for menu screen
-menu_screen:
+home_screen:
     LOAD s0, s0
     LOAD s0, ascii_B ;DISPLAY L1 START
     OUTPUT s0, char_out
@@ -730,18 +731,164 @@ volume_menu:
 cold_start:     
 ; Do we need a cold start anymore?
 
+; ==================================================================================================================
+; all of below are the ACTUAL handlers for button pressses
+menu_nav: ; navigate menu_items (progress through recordings for delete / playback)
+    ; logic needed to determine how many items exist, if the display will change at all
+    ; can determine whether BTN3 or BTN2 was pressed by contents of s1 - has not yet been replaced, holds test mask
 
+
+select_handler: ; handle selection for delete / playback
+    ; determine current display
+    ; if delete, send delete order for current selection 
+    ; if playback, send play order for current selection
+    ; need to make sure menu_items will indicate current selection, store current selection in memory
+
+
+stop_save_rec:
+    ; raise picoblaze output ports to indicate current recording must stop + be saved
+    ; need another display to indicate current message has been saved
+    ; need logic to make sure there IS a recording active - if there isn't, go back to record_screen
+
+
+start_rec: ; start recording - if cur display is record screen, btn3 pressed
+    ; check if a message is currently being recorded - if it is, jump back to record_screen
+    ; if not, raise picoblaze output ports to start recording
+
+
+volume_plus:
+    INPUT s0, curVolume_in
+    COMPARE s0, 0x0F          ; max volume is 15
+    JUMP Z, wait_buttons_loop ; if at max volume, do nothing - go back to wait_buttons
+    ; otherwise: 
+    ADD s0, 01               ; increment volume
+    OUTPUT s0, curVolume_out ; send new volume level to output
+    LOAD s0, s0              ; nop
+    JUMP volume_control      ; go back to volume control 
+
+volume_minus:
+    INPUT s0, curVolume_in
+    COMPARE s0, 0x00          ; min volume is 0
+    JUMP Z, wait_buttons_loop ; if at min volume, do nothing - go back to wait_buttons
+    ; otherwise: 
+    SUB s0, 01               ; decrease volume
+    OUTPUT s0, curVolume_out ; send new volume level to output
+    LOAD s0, s0              ; nop
+    JUMP volume_control      ; go back to volume control 
+
+
+
+; ==================================================================================================================
+; for all button handlers, s2 holds current display number
+; BUTTON 0 HANDLING
+btn0Pressed:
+    COMPARE s2, 00          ; if current disp is home screen
+    JUMP Z, volume_control  ; then go to volume_control
+    JUMP home_screen_load        ; otherwise, go to home screen - btn0 is universal home button
+
+; BUTTON 1 HANDLING
+btn1Pressed:
+    COMPARE s2, 00          ; if current disp is home screen
+    JUMP Z, del_menu        ; then go to delete screen
+    
+    COMPARE s2, 02            ; if current disp is record screen
+    JUMP Z, wait_buttons_loop ; then go back to wait_buttons - BTN1 has no function on record screen
+
+    COMPARE s2, 04            ; if current disp is volume screen
+    JUMP Z, wait_buttons_loop ; then go back to wait_buttons - BTN1 has no function on volume screen
+
+    JUMP select_handler     ; otherwise (if display is delete (01) or playback (03)), go to select handler
+
+; BUTTON 2 HANDLING
+btn2Pressed:
+    COMPARE s2, 00         ; if current disp is home screen 
+    JUMP Z, record_control ; jump to record screen
+
+    COMPARE s2, 02         ; if current disp is record screen
+    JUMP Z, stop_save_rec  ; stop and save the current recording
+
+    COMPARE s2, 04         ; if current disp is volume control
+    JUMP Z, volume_minus   ; then turn volume down
+
+    JUMP menu_nav          ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
+
+; BUTTON 3 HANDLING
+btn3Pressed:
+    COMPARE s2, 00         ; if current disp is home screen 
+    JUMP Z, play_control   ; jump to playback screen
+
+    COMPARE s2, 02         ; if current disp is record screen
+    JUMP Z, start_rec      ; stop and save the current recording
+
+    COMPARE s2, 04         ; if current disp is volume control
+    JUMP Z, volume_plus    ; then turn volume up
+
+    JUMP menu_nav          ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
+
+
+
+wait_buttons: ; function that will wait for button presses, populate
+    LOAD s1, 00
+    FETCH s2, (s1) ; load current display number into s2
+wait_buttons_loop:
+    INPUT s0, buttons
+
+    LOAD s1, 0x01 ; 0000 0001
+    TEST s0, s1
+    JUMP NZ, btn0Pressed
+
+    LOAD s1, 0x02 ; 0000 0010
+    TEST s0, s1
+    JUMP NZ, btn1Pressed
+
+    LOAD s1, 0x04 ; 0000 0100
+    TEST s0, s1
+    JUMP NZ, btn2Pressed
+    
+    LOAD s1, 0x08 ; 0000 1000
+    TEST s0, s1
+    JUMP NZ, btn3Pressed
+
+    JUMP wait_buttons_loop ; no button pressed, loop back
+
+; ==================================================================================================================
+; DISPLAY LOADERS
+; ==================================================================================================================
 play_control: ; function for playback menu - will call menu_items, select_menu_bar, wait for input to indicate playback
+    LOAD s0, s0   ; nop
+    LOAD s0, 0x01 ; indicate what our current screen is 
+    STORE s0, 00  ; store current display in memory
     CALL menu_items
     CALL select_menu_bar
-    ; 'wait for inp' code
+    JUMP wait_buttons
+
+
+record_control: ; function for record menu - will call menu_items, select_menu_bar, wait for input to indicate recording
+    LOAD s0, s0   ; nop
+    LOAD s0, 0x02 ; indicate what our current screen is 
+    STORE s0, 00  ; store current display in memory
+    CALL menu_items
+    CALL select_menu_bar
+    JUMP wait_buttons
+
+
+del_menu:       ; function for delete menu- will call menu_items, select_menu_bar, wait for input
+    LOAD s0, s0   ; nop
+    LOAD s0, 0x03 ; indicate what our current screen is 
+    STORE s0, 00  ; store current display in memory
+    CALL menu_items
+    CALL select_menu_bar
+    JUMP wait_buttons
 
 
 volume_control: ; function for volume control - will call volume_menu + write to UART, keep track of cur. vol. level
-    LOAD s0, s0
+    LOAD s0, s0   ; nop
+    LOAD s0, 0x04 ; indicate what our current screen is
+    STORE s0, 00  ; store current display in memory
     INPUT s0, curVolume_in
     CALL conv_ascii ; populate s1, s2 with two characters indicating current volume level
     CALL volume_menu
+    JUMP wait_buttons
 
     ; if BTN0 pressed, go home
     ; if BTN3/BTN2 pressed: 
@@ -749,14 +896,15 @@ volume_control: ; function for volume control - will call volume_menu + write to
         ; nop a couple times to let curVolume inp change,
         ; loop back to volume_control
 
-del_menu:       ; function for delete menu- will call menu_items, select_menu_bar, wait for input
-    CALL menu_items
-    CALL select_menu_bar
-    ; 'wait for inp' code
+home_screen_load:    ; function for home screen - will call home_screen, wait for input
+    LOAD s0, s0   ; no
+    LOAD s0, 0x00 ; indicate what our current screen is 
+    STORE s0, 00  ; store current display in memory
+    CALL home_screen ; print menu screen to display
+    JUMP wait_buttons
 
-home_screen:    ; function for home screen - will call menu_screen, wait for input
-    CALL menu_screen
-    ; 'wait for inp' code
+
+
 
 
 next_letter:

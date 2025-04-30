@@ -1,4 +1,4 @@
--- Record Msg.--
+ -- Record Msg.--
 - BTN3:Start    
 - BTN2:Stop+Save
 - BTN0:Home
