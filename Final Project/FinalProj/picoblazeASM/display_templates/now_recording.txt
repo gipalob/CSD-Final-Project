@@ -1,0 +1,4 @@
+| Recording... |
+[   File NN    ]
+----------------
+BTN0-> Stop+Home

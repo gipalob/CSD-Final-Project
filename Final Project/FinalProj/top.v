@@ -56,7 +56,7 @@ module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
 	// TX does not need a wire, as it is fed directly by pb_out_port
 	wire	[7:0]	uart_rx_data;
 
-	// Custom Picoblaze i/o - 
+	// Custom Picoblaze i/o - might need to be changed to reg
 	// inputs:
 	wire [7:0] numAudioFiles; //how many recordings are currently stored in the ram
 	wire [7:0] curVolumeLevel; //what the current audio level is

@@ -173,14 +173,24 @@ CONSTANT ascii_DEL        , 7F    ; ascii code
 ; NOTE: size limit is 4096 lines of actual assembly code
 ;       Old documentation says it is 1024. This is now incorrect.
 ;================================================================
+cold_start: ; no display out from PicoBlaze yet- hard-coded intro screen says "press any BTN to continue"
+    LOAD s0, FF       ; for posterity cause we do it everywhere else, indeterminate current display
+    STORE s0, 00
+    LOAD s1, 0F       ; mask to check if any button was pressed (00001111)
+wait_buttons_cold:
+    INPUT s0, buttons           ; read buttons
+    TEST s0, s1                 ; check if any button pressed
+    JUMP Z, wait_buttons_cold   ; if not, keep waiting
+    JUMP home_screen_load       ; if a button was pressed, go to home screen
 
+; Function to convert a binary number to a two-digit ASCII string
+; highest tolerable input is 15 (0x0F)
+    ; INPUTS:
+        ; s0: binary num
+    ; OUTPUTS:
+        ; s1: first ASCII character
+        ; s2: second ASCII character
 conv_ascii:
-    ; -- Inputs --
-    ; s0: binary input (0–15)
-    ; -- Outputs --
-    ; s1: first ASCII character
-    ; s2: second ASCII character
-
     ; Copy s0 to s3 to work on it
     LOAD s3, s0
 
@@ -189,35 +199,38 @@ conv_ascii:
 
     ; Input is 10-15
     ; First character = '1'
-    LOAD s1, ASCII_0
-    ADD s1, 1      ; s1 = '1'
+    LOAD s1, ascii_0
+    ADD s1, 01      ; s1 = '1'
 
     ; Second character = ('0' + (input - 10))
-    SUB s3, 10
-    LOAD s2, ASCII_0
+    SUB s3, 0A          ; s3 = input - 10
+    LOAD s2, ascii_0
     ADD s2, s3
     RETURN
 
-    less_than_10:
+less_than_10:
     ; Input is 0-9
     ; First character = '0'
-    LOAD s1, ASCII_0
+    LOAD s1, ascii_0
 
     ; Second character = '0' + input
-    LOAD s2, ASCII_0
+    LOAD s2, ascii_0
     ADD s2, s3
     RETURN
 
 
-flag_display: ;NOP for {s1} * 2 clock cycles to allow OLED ctrl to grab done signal
-    LOAD s0, s0
-    LOAD s0, 0xFF
-    OUTPUT s0, dispDone_out ; signal that display is done
+; delay loop for holding an output flag high- 
+; INPUTS:
+    ; s1: num * 2 clock cycles to delay for
+    ; s9: output port to flag
+    ; sA: value to output
+flag_output: ;NOP for {s1} * 2 clock cycles to allow controller to grab flag
+    LOAD s0, 00
+    OUTPUT sA, (s9) ; signal that display is done
 delay_loop:
     SUB s1, 01
     JUMP NZ, delay_loop
-    LOAD s0, 0x00
-    OUTPUT s0, dispDone_out ; reset flag
+    OUTPUT s0, (s9) ; reset flag
     RETURN
 
 ;=======================================================================================================
@@ -358,8 +371,274 @@ home_screen:
     LOAD s0, ascii_l ;16 CHARS, END DISPLAY L4 - END DISPLAY
     OUTPUT s0, char_out
 
-    LOAD s1, 03 ; hold new display flag for 6 clock cycles
-    CALL flag_display ; signal that display is done
+    LOAD s1, 03             ; hold new display flag for 6 clock cycles
+    LOAD s9, dispDone_out   ; set s9 to dispDone_out port
+    LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
+    CALL flag_output ; signal that display is done
+    RETURN
+
+now_playing_disp:
+    LOAD s0, 00
+    ADD s0, s7      ; s0 = s7 - current item playing
+    CALL conv_ascii ; hex to ascii - two chars now in s1/s2
+
+    LOAD s0, ascii_VBAR ;DISPLAY L1 START - | Now Playing: |
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_w
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_P
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_a
+    OUTPUT s0, char_out
+    LOAD s0, ascii_y
+    OUTPUT s0, char_out
+    LOAD s0, ascii_i
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_COLON
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR ;16 CHARS, END DISPLAY L1
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_LBKT ;DISPLAY L2 START - [ Recording NN ]
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_R
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_d
+    OUTPUT s0, char_out
+    LOAD s0, ascii_i
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    
+    ; OUTPUT VOLUME ASCII CHARACTERS - loaded into s1, s2 at start of function
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s1, char_out
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s2, char_out
+
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT ;16 CHARS, END DISPLAY L2
+    OUTPUT s0, char_out
+
+    ; L3 is all MINUS, use char_loop
+    LOAD s0, ascii_MINUS 
+    LOAD s3, 01 ; set s3 to 1 - one row to print
+    CALL char_loop ; print 16 MINUS
+
+    LOAD s0, ascii_LBKT ;DISPLAY L4 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_0
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS
+    OUTPUT s0, char_out
+    LOAD s0, ascii_GREATER
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_H
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_m
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT ;16 CHARS, END DISPLAY L4 - END DISPLAY
+    OUTPUT s0, char_out
+
+    LOAD s1, 03             ; hold new display flag for 6 clock cycles
+    LOAD s9, dispDone_out   ; set s9 to dispDone_out port
+    LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
+    CALL flag_output ; signal that display is done
+    RETURN
+
+
+del_conf_disp:
+    LOAD s0, 00
+    ADD s0, s7      ; s0 = s7 - current item to delete
+    CALL conv_ascii ; hex to ascii - two chars now in s1/s2
+    LOAD s0, ascii_VBAR ;DISPLAY L1 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_D
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_C
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n
+    OUTPUT s0, char_out
+    LOAD s0, ascii_f
+    OUTPUT s0, char_out
+    LOAD s0, ascii_i
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_m
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR ;16 CHARS, END DISPLAY L1
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_LBKT ;DISPLAY L2 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_D
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    
+    ; OUTPUT VOLUME ASCII CHARACTERS - loaded into s1, s2 at start of function
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s1, char_out
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s2, char_out
+
+    LOAD s0, ascii_QUESTION
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT
+    OUTPUT s0, char_out
+    LOAD s0, ascii_LBKT ;16 CHARS, END DISPLAY L2
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_BKSLASH ;DISPLAY L3 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_3
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_B
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_0
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH ;16 CHARS, END DISPLAY L3
+    OUTPUT s0, char_out
+
+    LOAD s0, ascii_FWDSLASH ;DISPLAY L4 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_LBKT
+    OUTPUT s0, char_out
+    LOAD s0, ascii_Y
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_LBKT
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_BKSLASH ;16 CHARS, END DISPLAY L4 - END DISPLAY
+    OUTPUT s0, char_out
+
+    LOAD s1, 03             ; hold new display flag for 6 clock cycles
+    LOAD s9, dispDone_out   ; set s9 to dispDone_out port
+    LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
+    CALL flag_output ; signal that display is done
     RETURN
 
 
@@ -432,22 +711,200 @@ select_menu_bar:
     LOAD s0, ascii_MINUS ;16 CHARS, END DISPLAY L4 - END DISPLAY
     OUTPUT s0, char_out
 
-    LOAD s1, 03 ; hold new display flag for 6 clock cycles
-    CALL flag_display ; signal that display is done
+    LOAD s1, 03             ; hold new display flag for 6 clock cycles
+    LOAD s9, dispDone_out   ; set s9 to dispDone_out port
+    LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
+    CALL flag_output ; signal that display is done
     RETURN
 
 
-; load display contents for delete / play menu list items
+; load display contents for delete / play menu list items.
+    ; INPUTS:
+        ; s8: number of items to display (0-16) - from input port
+        ; s5: currently displayed item, L1
+        ; s6: currently displayed item, L2
+        ; s7: currently highlighted item. 
 ; This function will never call flag_display- this only prints upper two lines
+; we can only display two items at a time - 
 menu_items:
+    COMPARE s8, 00          ; see if there are any items
+    JUMP Z, no_items        ; if there are no items, jump to no_items
+; prepLTWO
+    LOAD s0, 00
+    COMPARE s6, 00          ; check if s6 is 0 - if so, print L2 as blank
+    JUMP Z, prepLONE        ; if so, jump to prepLONE
+    LOAD s3, 00             ; else: clear L2 ASCII regs
+    LOAD s4, 00
+    ADD s0, s6              ; load num to conv to ascii in s0
+    CALL conv_ascii         ; convert to ascii - two chars now in s1/s2
+    ADD s3, s1              ; mv ascii chars to L2 char regs
+    ADD s4, s2
+    LOAD s0, 00             ; reset s0 for L1 chars
+prepLONE: 
+    ADD s0, s5              ; load num to conv to ascii in s0
+    CALL conv_ascii         ; convert to ascii - two chars now in s1/s2
+    LOAD s9, 01            ; set s9 to 1 - let print_item_loop know which item it's on
+; print item helper- 
+    ; will print two lines, with ASCII for Item 1 in s1,s2 && Item 2 in s3,s4
+        ;set either set to 00 to not print
+    ; will indicate which item is currently highlighted
+print_item_loop:
+    COMPARE s9, 01          ; check if we're on L1 or L2
+    JUMP Z, checkL1       ; if we're on L1, chars are alr in s1,s2
+    LOAD s1, 00             ; else, load L2 chars into s1, s2
+    LOAD s2, 00
+    ADD s1, s3              
+    ADD s2, s4
+;checkL2
+    LOAD sA, 00             ; clear sA
+    ADD sA, s6          ; load sA with L2 item number
+    SUB sA, s7          ; check if L2 item is highlighted
+    JUMP Z, print_sel   ; if s6 == s7, L2 is highlighted, jump to print_sel
+    JUMP print_normal   ; else, jump to print_normal
+checkL1:
+    LOAD sA, 00             ; clear sA
+    ADD sA, s5          ; load sA with L1 item number
+    SUB sA, s7          ; check if L1 item is highlighted
+    JUMP Z, print_sel   ; if s5 == s7, L1 is highlighted, jump to print_sel
+    JUMP print_normal   ; else, jump to print_normal
 
-    RETURN
+print_sel:
+    LOAD s0, ascii_LBKT     ;DISPLAY LINE START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_X        
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT     
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_R 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_d 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_i 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, s0             ;nop - ensure timing stays constant
+    OUTPUT s1, char_out         ; first ASCII number of file IDX
+    LOAD s0, s0             ;nop - ensure timing stays constant 
+    OUTPUT s2, char_out         ; second ASCII number of file IDX
+    LOAD s0, ascii_SPACE    ; END DISPLAY LINE
+print_normal:
+    LOAD s0, ascii_LBKT     ;DISPLAY LINE START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE        
+    OUTPUT s0, char_out
+    LOAD s0, ascii_RBKT     
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_R 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_d 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_i 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, s0             ;nop - ensure timing stays constant
+    OUTPUT s1, char_out         ; first ASCII number of file IDX
+    LOAD s0, s0             ;nop - ensure timing stays constant 
+    OUTPUT s2, char_out         ; second ASCII number of file IDX
+    LOAD s0, ascii_SPACE    ; END DISPLAY LINE
+
+no_items:
+    LOAD s3, 01 ; set s3 to 1 - number of rows of just spaces to print
+    LOAD s0, ascii_MINUS ;DISPLAY L1 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_I 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_m 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS 
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS 
+    OUTPUT s0, char_out     ; L1 END - start printing spaces for blank L2
+    LOAD s0, ascii_SPACE    ; load char for char_loop, will enter straight in
+
+; char loop- print 16 of a char s3 times
+    ; INPUTS: s0, ASCII char to print
+    ; OUTPUTS: s3, number of rows to print (0-16)
+char_loop: ; print spaces
+    SUB s3, 01 ; decrement s3 - start printing row
+    LOAD s4, 10 ; set s4 to 0x10 - in decimal, 16
+print_char:
+    SUB s4, 01              ; decrement s4, char count
+    OUTPUT s0, char_out     ; print space char
+    COMPARE s4, 00          ; check if 16 chars printed
+    JUMP NZ, print_char    ; if not, keep printing
+    ; if we're here, finished printing row
+    COMPARE s3, 00          ; check if all rows printed
+    JUMP NZ, char_loop     ; if not, print another row
+
+    RETURN ; otherwise, return
 
 
 ; load display contents for recording interface
+; will dynamically change content based on recording status
+    ; INPUTS:
+        ; s4: id for new (currently) recording
+        ; s5: flag to indicate we're currently recording - FF = recording, 00 = not recording
+        ; s6: flag that indicates a stopped recording was forced by system
 record_screen:
-    LOAD s0, s0
-    LOAD s0, ascii_MINUS ;DISPLAY L1 START
+    COMPARE s5, FF          ; check if we're recording
+    JUMP Z, rs_alt_line_one ; if we are, print diff. L1
+
+    COMPARE s6, FF          ; check if we were forced to stopp recording
+    JUMP Z, rs_alt_line_one ; if we were, print diff. L1, L2, L3
+                            ; else, print normal L1
+    LOAD s0, ascii_MINUS    ; DISPLAY L1 START
     OUTPUT s0, char_out
     LOAD s0, ascii_MINUS
     OUTPUT s0, char_out
@@ -477,9 +934,120 @@ record_screen:
     OUTPUT s0, char_out
     LOAD s0, ascii_MINUS
     OUTPUT s0, char_out
-    LOAD s0, ascii_MINUS ;16 CHARS, END DISPLAY L1
+    LOAD s0, ascii_MINUS    ;16 CHARS, END DISPLAY L1
+    OUTPUT s0, char_out
+    JUMP rs_line_two        ; jump to L2
+
+rs_alt_line_one:
+    LOAD s0, 00
+    ADD s0, s4      ; s0 = s4 (new recording id)
+    CALL conv_ascii ; hex to ascii - two chars now in s1/s2
+
+    LOAD s0, ascii_VBAR    ; DISPLAY L1 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_R
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_d
+    OUTPUT s0, char_out
+    LOAD s0, ascii_i
+    OUTPUT s0, char_out
+    LOAD s0, ascii_n
+    OUTPUT s0, char_out
+    LOAD s0, ascii_g
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    ; OUTPUT VOLUME ASCII CHARACTERS - loaded into s1, s2 at start of function
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s1, char_out
+    LOAD s0, s0         ;nop - ensure timing stays constant
+    OUTPUT s2, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR     ; 16 CHARS, END DISPLAY L1
     OUTPUT s0, char_out
 
+    COMPARE s6, 00          ; check if we were forced to stop recording
+    JUMP Z, rs_blank_opt    ; if we weren't, print the normal 'currently recording' lines
+    
+    LOAD s0, ascii_R        ; else, print the forced stop message (L2 + L3)
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_PERIOD
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_F
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_r
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_p
+    OUTPUT s0, char_out
+    LOAD s0, ascii_MINUS   ; END DISPLAY L2
+    OUTPUT s0, char_out
+    LOAD s0, ascii_O       ; DISPLAY L3 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_u
+    OUTPUT s0, char_out
+    LOAD s0, ascii_t
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_o
+    OUTPUT s0, char_out
+    LOAD s0, ascii_f
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s
+    OUTPUT s0, char_out
+    LOAD s0, ascii_p
+    OUTPUT s0, char_out
+    LOAD s0, ascii_a
+    OUTPUT s0, char_out
+    LOAD s0, ascii_c
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e
+    OUTPUT s0, char_out
+    LOAD s0, ascii_QUESTION
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    JUMP rs_line_four      ; jump to L4
+
+
+rs_line_two:
     LOAD s0, ascii_MINUS ;DISPLAY L2 START
     OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
@@ -513,6 +1081,15 @@ record_screen:
     LOAD s0, ascii_SPACE ;16 CHARS, END DISPLAY L2
     OUTPUT s0, char_out
 
+rs_blank_opt:               ; print line for blanked out option
+    LOAD s0, ascii_EQUAL    ; will print '================'
+    LOAD s3, 01             ; set s3 to 1 - one row to print
+    CALL char_loop          ; print 16 EQUALS
+    
+    COMPARE s5, 00            ; check if we're NOT recording
+    JUMP Z, rs_line_four      ; if we are, go to L4- this was called to print L3 (to blank out stop + save)
+    
+    ;alt L3 - print stop + save
     LOAD s0, ascii_MINUS ;DISPLAY L3 START
     OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
@@ -545,7 +1122,7 @@ record_screen:
     OUTPUT s0, char_out
     LOAD s0, ascii_e ;16 CHARS, END DISPLAY L3
     OUTPUT s0, char_out
-
+rs_line_four:
     LOAD s0, ascii_MINUS ;DISPLAY L4 START
     OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
@@ -579,13 +1156,15 @@ record_screen:
     LOAD s0, ascii_SPACE ;16 CHARS, END DISPLAY L4 - END DISPLAY
     OUTPUT s0, char_out
 
-    LOAD s1, 03 ; hold new display flag for 6 clock cycles
-    CALL flag_display ; signal that display is done
+    LOAD s1, 03             ; hold new display flag for 6 clock cycles
+    LOAD s9, dispDone_out   ; set s9 to dispDone_out port
+    LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
+    CALL flag_output ; signal that display is done
     RETURN
 
 
 
-; load display contents for volume control 
+; load display contents for volume control - s1/s2 hold two chars indicating current vol
 volume_menu:
     LOAD s0, s0
 
@@ -639,7 +1218,7 @@ volume_menu:
     LOAD s0, ascii_SPACE
     OUTPUT s0, char_out
 
-    ; OUTPUT VOLUME ASCII CHARACTERS    
+    ; OUTPUT VOLUME ASCII CHARACTERS - loaded into s1, s2 on CALL of volume_menu
     LOAD s0, s0         ;nop - ensure timing stays constant
     OUTPUT s1, char_out
     LOAD s0, s0         ;nop - ensure timing stays constant
@@ -723,56 +1302,163 @@ volume_menu:
     OUTPUT s0, char_out
     LOAD s0, ascii_SPACE ;16 CHARS, END DISPLAY L4 - END DISPLAY
     OUTPUT s0, char_out
-    LOAD s1, 03 ; hold new display flag for 6 clock cycles
-    CALL flag_display ; signal that display is done
+
+    LOAD s1, 03             ; hold new display flag for 6 clock cycles
+    LOAD s9, dispDone_out   ; set s9 to dispDone_out port
+    LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
+    CALL flag_output ; signal that display is done
     RETURN
 
 
-cold_start:     
-; Do we need a cold start anymore?
-
 ; ==================================================================================================================
 ; all of below are the ACTUAL handlers for button pressses
-menu_nav: ; navigate menu_items (progress through recordings for delete / playback)
-    ; logic needed to determine how many items exist, if the display will change at all
-    ; can determine whether BTN3 or BTN2 was pressed by contents of s1 - has not yet been replaced, holds test mask
+; ==================================================================================================================
+; scroll functions (progress through recordings for delete / playback)
+    ; Inputs:
+        ; s1 - TEST mask for button that was pressed; either 0000 0100 (BTN2, scroll down) or 0000 1000 (BTN3, scroll up)
+        ; s5 - currently displayed item, L1
+        ; s6 - currently displayed item, L2
+        ; s7 - currently highlighted item.
+nav_return:
+    COMPARE s2, 03              ; check if current display is delete
+    JUMP Z, del_menu
+    JUMP play_control           ; otherwise, go to playback screen (only two screens have scrolling)
+
+nav_scrolldown: ; scroll down- move L1 down one item, L2 down one item, highlight down one item
+    INPUT s8, numAudioFiles_in  ; get number of audio files from input port
+    COMPARE s8, 00              ; check if there are any items to scroll through
+    JUMP Z, wait_buttons   ; if there are no items, go back to wait_buttons
+
+    ; check if current highlight is L1 or L2
+    LOAD s9, 00                 ; set s9 to 0 - we'll load L1 index here
+    ADD s9, s5                  ; copy L1 index to s9
+    SUB s9, s7                  ; subtract current highlight from L1 index
+    JUMP C, scrolldown          ; if {L1_idx} < {current_highlight}, we scroll down
+
+    ADD s7, 01                  ; otherwise, set highlight to L2
+    JUMP nav_return
+
+scrolldown:
+    LOAD s9, 00                 ; set s9 to 0 - this will be used to check if we are at the bottom of the list 
+    ADD s9, s7                  ; copy current selection to s9
+    SUB s9, s8                  ; subtract number of items from current selection
+    JUMP Z, wait_buttons   ; jump to wait_buttons if current highlight is bottom of list (can't scroll down)
+                            ; else,
+    ADD s5, 01              ; increment s5 - move L1 up one item
+    ADD s6, 01              ; increment s6 - move L2 up one item
+    ADD s7, 01              ; increment s7 - move highlight up one item
+    JUMP nav_return
+
+
+nav_scrollup: 
+    INPUT s8, numAudioFiles_in  ; get number of audio files from input port
+    COMPARE s8, 00              ; check if there are any items to scroll through
+    JUMP Z, wait_buttons   ; if there are no items, go back to wait_buttons
+
+    ; check if current highlight is L1 or L2
+    LOAD s9, 00                 ; set s9 to 0 - we'll load L1 index here
+    ADD s9, s5                  ; copy L1 index to s9
+    SUB s9, s7                  ; subtract current highlight from L1 index
+    JUMP Z, scrollup            ; if {L1_idx} == {current_highlight}, we need to re-draw to scroll up
+
+    SUB s7, 01                  ; otherwise, L2 is currently highlighted - switch highlight to L1
+    JUMP nav_return
+    
+scrollup:
+    COMPARE s7, 01              ; check if current highlight is top of list (item 1)
+    JUMP Z, wait_buttons   ; if it is, go back to wait_buttons - can't scroll up
+
+    ; otherwise, decrement L1, L2, highlight
+    SUB s5, 01              ; decrement s5 - move L1 down one item
+    SUB s6, 01              ; decrement s6 - move L2 down one item
+    SUB s7, 01              ; decrement highlight - move highlight down one item  
+    JUMP nav_return
 
 
 select_handler: ; handle selection for delete / playback
-    ; determine current display
-    ; if delete, send delete order for current selection 
-    ; if playback, send play order for current selection
-    ; need to make sure menu_items will indicate current selection, store current selection in memory
+    COMPARE s2, 03          ; if current disp is delete screen
+    JUMP Z, select_del      ; then go to delete screen
+    
+    ; otherwise, we're in playback - raise output flag to indicate which item to play
+    ; won't use flag_output - we're going to hold playAudioFile_out HIGH until user indicates to go home
+    OUTPUT s7, playAudioFile_out ; set playAudioFile_out to current highlight - this is the item to play
+    JUMP now_playing ; go to now_playing screen
+    
+select_del: ; only job is really to jump to delete confirmation screen- we'll also pre-load the flag_output vals, tho
+    LOAD s9, delAudioFile_out  ; set s9 to delAudioFile_out port
+    ; won't load s1- it'll be overwritten, re-set in del_confirmed
+    LOAD sA, 00                 ; set sA to 0 - this will be used to set the output value on port for current screen
+    ADD sA, s7                  ; set sA to current highlight - this is the item to delete
+    JUMP del_conf ; go to delete confirmation screen
+
+del_confirmed: ; current screen is del_conf, BTN3 pressed to indicate delete
+    ; in above, select_del, we pre-loaded s9, sA
+    LOAD s1, 03                 ; set s1 to 3: 3 * 2 clock cycles to hold flag HIGH
+    CALL flag_output            ; flag output
+    JUMP home_screen_load  ; go back to home screen - delete is done
 
 
+stop_play_home: ; stop playback and go home - called if current disp is now_playing && btn0
+    LOAD s1, 00
+    OUTPUT s1, playAudioFile_out ; set playAudioFile_out to 8'b0', stop playback
+    JUMP home_screen_load ; go back to home screen
+
+
+; recording control handlers- handle recording, manage flags in registers
+    ; USED REGISTERS / INPUTS:
+        ; s0 - dynamic
+        ; s1 - dynamic
+        ; s2 - current display number
+        ; s3 - dynamic
+        ; s4 - 'next up' recording - new file number
+        ; s5 - indicate currently recording, FF = recording, 00 = not recording
+        ; s6 - indicate whether recording stop was forced (not user-initiated)
 stop_save_rec:
-    ; raise picoblaze output ports to indicate current recording must stop + be saved
-    ; need another display to indicate current message has been saved
-    ; need logic to make sure there IS a recording active - if there isn't, go back to record_screen
+    COMPARE s5, 00
+    JUMP Z, wait_buttons       ; if not recording, go back to wait_buttons
+                                    ; otherwise, stop recording
+    LOAD s5, 00                     ; set s5 to 0 - recording is done       
+    OUTPUT s5, newAudioFlag_out     ; set newAudioFlag_out to 0x00 - hold LOW while we're not recording
+    JUMP record_control
 
+    
 
 start_rec: ; start recording - if cur display is record screen, btn3 pressed
-    ; check if a message is currently being recorded - if it is, jump back to record_screen
-    ; if not, raise picoblaze output ports to start recording
+    COMPARE s5, FF
+    JUMP Z, wait_buttons       ; if already recording, go back to wait_buttons
+                                    ; otherwise, start recording
+    INPUT s4, numAudioFiles_in      ; get number of audio files from input port
+    ADD s4, 01                      ; to indicate idx of new recording
 
+    LOAD s5, FF 
+    OUTPUT s5, newAudioFlag_out     ; set newAudioFlag_out to 0xFF - hold HIGH while we're still recording
+    JUMP record_control
+
+check_rec: ; check recordingDone input flag - if we're out of space
+    INPUT s0, stopRecording_in ; get recording done flag from input port
+    COMPARE s0, 00             ; check if flag raised
+    JUMP Z, wait_buttons  ; if flag wasn't raised go back to wait_buttons
+                            ; else:
+    LOAD s6, FF             ; set s6 to FF - recording was stopped by system, not user
+    JUMP stop_save_rec      ; go to stop_save_rec to stop recording
 
 volume_plus:
     INPUT s0, curVolume_in
-    COMPARE s0, 0x0F          ; max volume is 15
-    JUMP Z, wait_buttons_loop ; if at max volume, do nothing - go back to wait_buttons
+    COMPARE s0, 0F          ; max volume is 15
+    JUMP Z, wait_buttons ; if at max volume, do nothing - go back to wait_buttons
     ; otherwise: 
     ADD s0, 01               ; increment volume
-    OUTPUT s0, curVolume_out ; send new volume level to output
+    OUTPUT s0, newVolume_out ; send new volume level to output
     LOAD s0, s0              ; nop
     JUMP volume_control      ; go back to volume control 
 
 volume_minus:
     INPUT s0, curVolume_in
-    COMPARE s0, 0x00          ; min volume is 0
-    JUMP Z, wait_buttons_loop ; if at min volume, do nothing - go back to wait_buttons
+    COMPARE s0, 00          ; min volume is 0
+    JUMP Z, wait_buttons ; if at min volume, do nothing - go back to wait_buttons
     ; otherwise: 
     SUB s0, 01               ; decrease volume
-    OUTPUT s0, curVolume_out ; send new volume level to output
+    OUTPUT s0, newVolume_out ; send new volume level to output
     LOAD s0, s0              ; nop
     JUMP volume_control      ; go back to volume control 
 
@@ -784,6 +1470,10 @@ volume_minus:
 btn0Pressed:
     COMPARE s2, 00          ; if current disp is home screen
     JUMP Z, volume_control  ; then go to volume_control
+
+    COMPARE s2, 05          ; if current disp is now playing screen
+    JUMP Z, stop_play_home  ; then stop playback and go home
+
     JUMP home_screen_load        ; otherwise, go to home screen - btn0 is universal home button
 
 ; BUTTON 1 HANDLING
@@ -792,10 +1482,10 @@ btn1Pressed:
     JUMP Z, del_menu        ; then go to delete screen
     
     COMPARE s2, 02            ; if current disp is record screen
-    JUMP Z, wait_buttons_loop ; then go back to wait_buttons - BTN1 has no function on record screen
+    JUMP Z, wait_buttons ; then go back to wait_buttons - BTN1 has no function on record screen
 
     COMPARE s2, 04            ; if current disp is volume screen
-    JUMP Z, wait_buttons_loop ; then go back to wait_buttons - BTN1 has no function on volume screen
+    JUMP Z, wait_buttons ; then go back to wait_buttons - BTN1 has no function on volume screen
 
     JUMP select_handler     ; otherwise (if display is delete (01) or playback (03)), go to select handler
 
@@ -805,12 +1495,12 @@ btn2Pressed:
     JUMP Z, record_control ; jump to record screen
 
     COMPARE s2, 02         ; if current disp is record screen
-    JUMP Z, stop_save_rec  ; stop and save the current recording
+    JUMP Z, stop_save_rec  ; stop and save the current 
 
     COMPARE s2, 04         ; if current disp is volume control
     JUMP Z, volume_minus   ; then turn volume down
 
-    JUMP menu_nav          ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
+    JUMP nav_scrolldown    ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
 
 ; BUTTON 3 HANDLING
 btn3Pressed:
@@ -818,12 +1508,15 @@ btn3Pressed:
     JUMP Z, play_control   ; jump to playback screen
 
     COMPARE s2, 02         ; if current disp is record screen
-    JUMP Z, start_rec      ; stop and save the current recording
+    JUMP Z, start_rec      ; start new recording
 
     COMPARE s2, 04         ; if current disp is volume control
     JUMP Z, volume_plus    ; then turn volume up
 
-    JUMP menu_nav          ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
+    COMPARE s2, 06         ; if current disp is delete confirmation screen
+    JUMP Z, del_confirmed  ; then delete the selected item
+
+    JUMP nav_scrollup      ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
 
 
 
@@ -833,59 +1526,102 @@ wait_buttons: ; function that will wait for button presses, populate
 wait_buttons_loop:
     INPUT s0, buttons
 
-    LOAD s1, 0x01 ; 0000 0001
+    LOAD s1, 01 ; 0000 0001
     TEST s0, s1
     JUMP NZ, btn0Pressed
 
-    LOAD s1, 0x02 ; 0000 0010
+    LOAD s1, 02 ; 0000 0010
     TEST s0, s1
     JUMP NZ, btn1Pressed
 
-    LOAD s1, 0x04 ; 0000 0100
+    LOAD s1, 04 ; 0000 0100
     TEST s0, s1
     JUMP NZ, btn2Pressed
     
-    LOAD s1, 0x08 ; 0000 1000
+    LOAD s1, 08 ; 0000 1000
     TEST s0, s1
     JUMP NZ, btn3Pressed
 
+    ; if no buttons pressed,
+    COMPARE s2, 02         ; check if current display is record screen
+    JUMP Z, check_rec      ; if it is, jump to check_rec to check stopRecording inp flag
+                           ; else, 
     JUMP wait_buttons_loop ; no button pressed, loop back
+
+
+get_nav_regs: ; function to populate registers for navigation, based on currently existing num_recordings.
+    INPUT s0, numAudioFiles_in ; get number of audio files from input port
+    COMPARE s0, 00             ; check if there are any items to scroll through
+    JUMP Z, get_gtz
+    LOAD s5, 00               ; if there are no items, set L1 to 0
+    LOAD s6, 00               ; set L2 to 1
+    LOAD s7, 00               ; set highlight to 0
+    RETURN
+
+get_gtz: ; load registers if 0 < numAudioFiles_in
+    COMPARE s0, 02             ; check if there are any two items 
+    JUMP C, getone               ; s0 < 2, so only one item
+    LOAD s5, 01               ; set L1 to 1
+    LOAD s6, 02               ; set L2 to 2
+    LOAD s7, 01               ; set highlight to 1
+    RETURN
+
+getone: ; only one item
+    LOAD s5, 01
+    LOAD s6, 00
+    LOAD s7, 01
+    RETURN
 
 ; ==================================================================================================================
 ; DISPLAY LOADERS
 ; ==================================================================================================================
 play_control: ; function for playback menu - will call menu_items, select_menu_bar, wait for input to indicate playback
     LOAD s0, s0   ; nop
-    LOAD s0, 0x01 ; indicate what our current screen is 
+    LOAD s0, 01 ; indicate what our current screen is 
     STORE s0, 00  ; store current display in memory
+    INPUT s8, numAudioFiles_in  ; get number of audio files from input port
     CALL menu_items
     CALL select_menu_bar
+    JUMP wait_buttons
+
+now_playing: ; function for now playing screen - will call now_playing, wait for input to indicate playback
+    LOAD s0, s0   ; nop
+    LOAD s0, 05 ; indicate what our current screen is 
+    STORE s0, 00  ; store current display in memory
+    CALL now_playing_disp
     JUMP wait_buttons
 
 
 record_control: ; function for record menu - will call menu_items, select_menu_bar, wait for input to indicate recording
     LOAD s0, s0   ; nop
-    LOAD s0, 0x02 ; indicate what our current screen is 
+    LOAD s0, 02 ; indicate what our current screen is 
     STORE s0, 00  ; store current display in memory
-    CALL menu_items
-    CALL select_menu_bar
+    CALL record_screen
     JUMP wait_buttons
 
 
 del_menu:       ; function for delete menu- will call menu_items, select_menu_bar, wait for input
     LOAD s0, s0   ; nop
-    LOAD s0, 0x03 ; indicate what our current screen is 
+    LOAD s0, 03 ; indicate what our current screen is 
     STORE s0, 00  ; store current display in memory
+    INPUT s8, numAudioFiles_in  ; get number of audio files from input port
     CALL menu_items
     CALL select_menu_bar
+    JUMP wait_buttons
+
+del_conf: ; function for delete confirmation screen - will call del_conf, wait for input
+    LOAD s0, s0   ; nop
+    LOAD s0, 06 ; indicate what our current screen is 
+    STORE s0, 00  ; store current display in memory
+    CALL del_conf_disp
     JUMP wait_buttons
 
 
 volume_control: ; function for volume control - will call volume_menu + write to UART, keep track of cur. vol. level
     LOAD s0, s0   ; nop
-    LOAD s0, 0x04 ; indicate what our current screen is
+    LOAD s0, 04 ; indicate what our current screen is
     STORE s0, 00  ; store current display in memory
-    INPUT s0, curVolume_in
+    INPUT s0, curVolume_in ; get current volume level from input port
     CALL conv_ascii ; populate s1, s2 with two characters indicating current volume level
     CALL volume_menu
     JUMP wait_buttons
@@ -897,61 +1633,65 @@ volume_control: ; function for volume control - will call volume_menu + write to
         ; loop back to volume_control
 
 home_screen_load:    ; function for home screen - will call home_screen, wait for input
-    LOAD s0, s0   ; no
-    LOAD s0, 0x00 ; indicate what our current screen is 
+    LOAD s0, s0   ; nop
+    LOAD s0, 00 ; indicate what our current screen is 
     STORE s0, 00  ; store current display in memory
+
+    ; reset registers for navigation
+    CALL get_nav_regs
+
     CALL home_screen ; print menu screen to display
     JUMP wait_buttons
 
 
 
 
+; NO UART FUNCTIONALITY IN THIS CODE.
+; next_letter:
+;     input s3, buffer_full
+;     compare s3, 01
+;     jump z, buffer_full_call
+;     fetch s1, (s0)
+;     add s0, 01
 
-next_letter:
-    input s3, buffer_full
-    compare s3, 01
-    jump z, buffer_full_call
-    fetch s1, (s0)
-    add s0, 01
+; ready_buffer:
+;     output s1, uart_data_tx
+;     compare s0, 33
+;     jump nz, next_letter
+;     jump led_echo
 
-ready_buffer:
-    output s1, uart_data_tx
-    compare s0, 33
-    jump nz, next_letter
-    jump led_echo
-
-buffer_full_call:
-    load sF, sF
-    jump next_letter
-                ; Code 1
+; buffer_full_call:
+;     load sF, sF
+;     jump next_letter
+;                 ; Code 1
                 
 
-led_echo:       
-    LOAD     s0, s0            ; (nop)
-    input s0, switches
-    xor s0, FF
-    output s0, leds
-    JUMP rs232_echo
+; led_echo:       
+;     LOAD     s0, s0            ; (nop)
+;     input s0, switches
+;     xor s0, FF
+;     output s0, leds
+;     JUMP rs232_echo
 
-                ; Code 2
+;                 ; Code 2
     
 
-rs232_echo:     
-    LOAD     s0, s0            ; (nop)
-    xor s1, s1
-    xor s2, s2
-    input s1, uart_data_rx
-    input s2, data_present
-    compare s2, 01
-    jump z, send_back
-    jump led_echo
+; rs232_echo:     
+;     LOAD     s0, s0            ; (nop)
+;     xor s1, s1
+;     xor s2, s2
+;     input s1, uart_data_rx
+;     input s2, data_present
+;     compare s2, 01
+;     jump z, send_back
+;     jump led_echo
 
-send_back:
-    output s1, uart_data_tx
-    jump led_echo
+; send_back:
+;     output s1, uart_data_tx
+;     jump led_echo
 
 
-                ; Code 3
+;                 ; Code 3
 
 ;================================================================
 ;

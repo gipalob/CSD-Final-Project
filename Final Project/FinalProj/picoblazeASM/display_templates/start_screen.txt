@@ -1,0 +1,6 @@
+This screen is NOT in kcpsm code- built into OLED ctrl netlist
+
+CDA4203L Project
+Audio Player And
+Recorder
+Any BTN to start

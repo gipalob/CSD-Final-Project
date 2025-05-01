@@ -1,4 +1,5 @@
--- menu item1 (from menu_items label)
--- menu item2 (from menu_items label)
--B2/B3||Up/Down-
--B1/B0||Sel/Hom-
+For example, if L1 is currently selected:
+    [X] Recording NN
+    [ ] Recording NN
+    -B2/B3||Up/Down-
+    -B1/B0||Sel/Hom-

@@ -1,4 +1,17 @@
- -- Record Msg.--
-- BTN3:Start    
-- BTN2:Stop+Save
-- BTN0:Home
+IF NOT RECORDING:
+    -- Record Msg.--
+    - BTN3:Start    
+    ================
+    - BTN0:Home
+
+IF CURRENTLY RECORDING:
+    | Recording NN |
+    ================
+    - BTN2:Stop+Save
+    - BTN0:Home
+
+IF RECORDING FORCED TO STOP:
+    | Recording NN |
+    Rec. Force stop-
+    Out of space?   
+    - BTN0:Home
