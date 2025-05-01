@@ -63,11 +63,10 @@ module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
 	wire [7:0] stopRecording; //indicate to picoblaze to stop recording; max audiofile len met - raise to 0xFF if out of space  
 
 	//outputs
-	wire [7:0] selAudioFile;   // which audio file was selected for playback / deletion
 	wire [7:0] newVolumeLevel; // what the new volume level is
 	wire [7:0] newAudioFile;   // new audio file is being selected for recording - will be rasied to 0xFF when user starts recording
-	wire [7:0] delAudioFile;   // the index on selAudioFile is to be deleted - will be raised to 0xFF to indicate deletion of selAudioFile
-	wire [7:0] playAudioFile;  // play recording at index selAudioFile - will be raised to 0xFF to indicate playback requested
+	wire [7:0] delAudioFile;   // Index of file to delete - 0x00 no delete, 0x01 delete file 1, etc.
+	wire [7:0] playAudioFile;  // Index of file to play - 0x00 no play, 0x01 play file 1, etc.
 	wire [7:0] delAllFiles;    // delete all audio recordings - will be raised to 0xFF to indicate deletion of all files requested 
  
     // LED wires
@@ -188,7 +187,6 @@ module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
 			// Set pb input port to appropriate value
 			case(pb_port_id)
 				//POPULATE OUTPUTS FROM PICOBLAZE
-				8'h10: selAudioFile <= pb_out_port;
 				8'h11: newVolumeLevel <= pb_out_port;
 				8'h12: newAudioFile <= pb_out_port;
 				8'h13: delAudioFile <= pb_out_port;

@@ -1,4 +1,4 @@
 |Delete Confirm|
 [] Delete NN? []
-\ BTN3 || BTN0 /
-/ [Y]  ||  [N] \
+\BTN3|BTN2|BTN0/
+/[Y] |All | [N]\

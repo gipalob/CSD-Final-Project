@@ -14,8 +14,18 @@ CONSTANT buffer_full      , 05    ; UART stat read port, lsb
 CONSTANT numAudioFiles_in , 06    ; number of audio files stored in memory (managed by codec / RAM state controller)
 CONSTANT curVolume_in     , 07    ; current volume level (0-16)
 CONSTANT stopRecording_in , 08    ; stop recording signal
+; INPUT EXPECTED BEHAVIOR:
+    ; numAudioFiles_in: How many audio files are currently stored in memory
+
+    ; curVolume_in:     The current volume level, in decimal form, 0-16 (0x00 - 0x10)
+
+    ;       For both of the above, this PSM code is tolerant of (in decimal form) 0-16 (0x00 - 0x0F).
+    ;       This is due to the current implementation of conv_ascii- only intended to convert 0-15
+    
+    ; stopRecording_in: Flag from top.v that tells the PicoBlaze to indicate to the user that recording has been stopped by the system- out of space, error, etc
+    ;                   0xFF to raise flag (1111 1111)
+
 ; custom outputs
-CONSTANT selAudioFile_out , 10    ; audio file selected to play in UI
 CONSTANT newVolume_out    , 11    ; new volume level (0-16)
 CONSTANT newAudioFlag_out , 12    ; flag for creating new audio file (0x00, 0xFF)
 CONSTANT delAudioFile_out , 13    ; delete audio file selAudioFile_out (0x00, 0xFF)
@@ -23,6 +33,25 @@ CONSTANT playAudioFile_out, 14    ; play audio file selAudioFile_out (0x00, 0xFF
 CONSTANT delAllFile_out   , 15    ; delete all audio files (0x00, 0xFF)
 CONSTANT char_out         , 16    ; ASCII character to add to framebuff in hex
 CONSTANT dispDone_out     , 17    ; flag to indicate entire display has been written (0x00, 0xFF)
+; OUTPUT BEHAVIOR:
+    ; newVolume_out:     The new volume level, in decimal form, 0-16 (0x00 - 0x10)
+    ;                    This should always be held at whatever the PicoBlaze WANTS the current volume to be- see labels 'volume_plus' and 'volume_minus' for how PB handles it
+
+    ; newAudioFlag_out:  Output flag that indicates that the PicoBlaze expects recording is active.
+    ;                    0x00 to indicate not recording, 0xFF for as long as the PicoBlaze wants to record.
+    ;                    Note that this flag is correlated to stopRecording_in- this flag will go LOW when the PicoBlaze has captured the stopRecording_in signal, or when the user stops recording via UI
+
+    ; delAudioFile_out:  User-seleced audio file for deleted, in range 1 - numAudioFiles_in (inclusive)
+    ;                    0x00 to indicate no file selected, 0x01 to indicate file 1, etc. Held for 6 cycles.
+
+    ; playAudioFile_out: User-seleced audio file for playback, in range 1 - numAudioFiles_in (inclusive)
+    ;                    0x00 to indicate no file selected, 0x01 to indicate file 1, etc. Held for 6 cycles.
+
+    ; delAllFile_out:    Delete all audio files (0x00, 0xFF)
+
+    ; char_out:          ASCII character to add to framebuff in hex
+
+    ; dispDone_out:      Flag to indicate entire display has been written to char_out (0x00, 0xFF), held for 6 cycles
 
 ;================================================================
 ; Useful constant declarations...
@@ -571,8 +600,6 @@ del_conf_disp:
 
     LOAD s0, ascii_BKSLASH ;DISPLAY L3 START
     OUTPUT s0, char_out
-    LOAD s0, ascii_SPACE
-    OUTPUT s0, char_out
     LOAD s0, ascii_B
     OUTPUT s0, char_out
     LOAD s0, ascii_T
@@ -581,13 +608,17 @@ del_conf_disp:
     OUTPUT s0, char_out
     LOAD s0, ascii_3
     OUTPUT s0, char_out
-    LOAD s0, ascii_SPACE
-    OUTPUT s0, char_out
     LOAD s0, ascii_VBAR
     OUTPUT s0, char_out
-    LOAD s0, ascii_VBAR
+    LOAD s0, ascii_B
     OUTPUT s0, char_out
-    LOAD s0, ascii_SPACE
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_2
+    OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
     OUTPUT s0, char_out
     LOAD s0, ascii_B
     OUTPUT s0, char_out
@@ -597,14 +628,10 @@ del_conf_disp:
     OUTPUT s0, char_out
     LOAD s0, ascii_0
     OUTPUT s0, char_out
-    LOAD s0, ascii_SPACE
-    OUTPUT s0, char_out
     LOAD s0, ascii_FWDSLASH ;16 CHARS, END DISPLAY L3
     OUTPUT s0, char_out
 
     LOAD s0, ascii_FWDSLASH ;DISPLAY L4 START
-    OUTPUT s0, char_out
-    LOAD s0, ascii_SPACE
     OUTPUT s0, char_out
     LOAD s0, ascii_LBKT
     OUTPUT s0, char_out
@@ -614,13 +641,17 @@ del_conf_disp:
     OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
     OUTPUT s0, char_out
+    LOAD s0, ascii_VBAR
+    OUTPUT s0, char_out
+    LOAD s0, ascii_A
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
     OUTPUT s0, char_out
     LOAD s0, ascii_VBAR
-    OUTPUT s0, char_out
-    LOAD s0, ascii_VBAR
-    OUTPUT s0, char_out
-    LOAD s0, ascii_SPACE
     OUTPUT s0, char_out
     LOAD s0, ascii_SPACE
     OUTPUT s0, char_out
@@ -629,8 +660,6 @@ del_conf_disp:
     LOAD s0, ascii_N
     OUTPUT s0, char_out
     LOAD s0, ascii_RBKT
-    OUTPUT s0, char_out
-    LOAD s0, ascii_SPACE
     OUTPUT s0, char_out
     LOAD s0, ascii_BKSLASH ;16 CHARS, END DISPLAY L4 - END DISPLAY
     OUTPUT s0, char_out
@@ -939,7 +968,7 @@ record_screen:
     JUMP rs_line_two        ; jump to L2
 
 rs_alt_line_one:
-    LOAD s0, 00
+    LOAD s0, 00             
     ADD s0, s4      ; s0 = s4 (new recording id)
     CALL conv_ascii ; hex to ascii - two chars now in s1/s2
 
@@ -1046,7 +1075,6 @@ rs_alt_line_one:
     OUTPUT s0, char_out
     JUMP rs_line_four      ; jump to L4
 
-
 rs_line_two:
     LOAD s0, ascii_MINUS ;DISPLAY L2 START
     OUTPUT s0, char_out
@@ -1087,7 +1115,7 @@ rs_blank_opt:               ; print line for blanked out option
     CALL char_loop          ; print 16 EQUALS
     
     COMPARE s5, 00            ; check if we're NOT recording
-    JUMP Z, rs_line_four      ; if we are, go to L4- this was called to print L3 (to blank out stop + save)
+    JUMP Z, rs_line_four      ; if we are (not recording), go to L4- this was called to print L3 (to blank out stop + save)
     
     ;alt L3 - print stop + save
     LOAD s0, ascii_MINUS ;DISPLAY L3 START
@@ -1376,6 +1404,8 @@ scrollup:
 
 
 select_handler: ; handle selection for delete / playback
+    COMPARE s7, 00          ; check if current highlight is 0 - if it is, screen is empty and there's no valid selection
+    JUMP z, wait_buttons    ; if so, go back to wait_buttons
     COMPARE s2, 03          ; if current disp is delete screen
     JUMP Z, select_del      ; then go to delete screen
     
@@ -1396,6 +1426,14 @@ del_confirmed: ; current screen is del_conf, BTN3 pressed to indicate delete
     LOAD s1, 03                 ; set s1 to 3: 3 * 2 clock cycles to hold flag HIGH
     CALL flag_output            ; flag output
     JUMP home_screen_load  ; go back to home screen - delete is done
+
+del_conf_all: ; current screen is del_conf, BTN2 pressed to indicate delete all
+    LOAD s9, delAllFile_out     ; set s9 to delAllFile_out port
+    LOAD sA, FF                 ; delAllFile_out = 0xFF - hold HIGH for 3 * 2 clock cycles
+    LOAD s1, 03                 ; set s1 to 3: 3 * 2 clock cycles to hold flag HIGH
+    CALL flag_output            ; flag output
+    JUMP home_screen_load  ; go back to home screen - delete is done
+
 
 
 stop_play_home: ; stop playback and go home - called if current disp is now_playing && btn0
@@ -1465,7 +1503,19 @@ volume_minus:
 
 
 ; ==================================================================================================================
-; for all button handlers, s2 holds current display number
+; for all button handlers, s2 / mem addr 00 holds current display number
+    ; DISPLAY IDs:
+        ; 00 - home screen
+        ; 01 - playback list screen
+        ; 02 - record screen
+        ; 03 - delete list screen
+        ; 04 - volume control screen
+        ; 05 - now playing screen
+        ; 06 - delete confirmation screen
+        ; FF - no screen has been drawn- currently displayed screen is hard-coded intro screen. 
+        ;      Disp. ID FF is not evaluated in wait_buttons, it's evaluated in cold_start and wait_buttons_cold
+; ==================================================================================================================
+
 ; BUTTON 0 HANDLING
 btn0Pressed:
     COMPARE s2, 00          ; if current disp is home screen
@@ -1500,6 +1550,9 @@ btn2Pressed:
     COMPARE s2, 04         ; if current disp is volume control
     JUMP Z, volume_minus   ; then turn volume down
 
+    COMPARE s2, 06         ; if current disp is delete confirmation screen
+    JUMP Z, del_conf_all   ; then user hit 'delete all' button. Delete all recordings.
+
     JUMP nav_scrolldown    ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
 
 ; BUTTON 3 HANDLING
@@ -1519,8 +1572,7 @@ btn3Pressed:
     JUMP nav_scrollup      ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
 
 
-
-wait_buttons: ; function that will wait for button presses, populate
+wait_buttons: ; function that will wait for button presses
     LOAD s1, 00
     FETCH s2, (s1) ; load current display number into s2
 wait_buttons_loop:
@@ -1552,9 +1604,9 @@ wait_buttons_loop:
 get_nav_regs: ; function to populate registers for navigation, based on currently existing num_recordings.
     INPUT s0, numAudioFiles_in ; get number of audio files from input port
     COMPARE s0, 00             ; check if there are any items to scroll through
-    JUMP Z, get_gtz
+    JUMP NZ, get_gtz           ; if their are, jump to 'get registers for greater than zero items' label (get_gtz)
     LOAD s5, 00               ; if there are no items, set L1 to 0
-    LOAD s6, 00               ; set L2 to 1
+    LOAD s6, 00               ; set L2 to 0
     LOAD s7, 00               ; set highlight to 0
     RETURN
 
