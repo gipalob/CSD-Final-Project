@@ -33,6 +33,6 @@ module PmodOLEDCtrl(
     output VDD,
 
     input new_data,
-    input disp_data[511:0]
+    input [511:0] disp_data
     );
 endmodule

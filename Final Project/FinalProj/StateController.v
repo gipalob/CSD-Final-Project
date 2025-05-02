@@ -20,7 +20,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 module StateController(
     input clk,
-    input reset,
+    input resets
     );
 
     //From 'Final project considerations'
@@ -75,7 +75,7 @@ module StateController(
 	);
 
     sockit_top audioCodec(
-	    .OSC_100MHz(),
+	     .OSC_100MHz(clk), // this is ok- the sockit project calls the system CLK pin (D11) OSC_100MHZ, Anvyl_Master_UCF.cf calls D11 "CLK". Same thing, same freq.
 
         .AUD_ADCLRCK(),
         .AUD_ADCDAT(),
@@ -110,7 +110,7 @@ module StateController(
     READ = 2'b10,
     DONE = 2'b11;
 
-    state <= IDLE;
+    // state = IDLE; can't assign outside of always block if reg -ben
     
     // USING THE RAM:
 
@@ -178,5 +178,5 @@ module StateController(
                 end
             endcase
         end
-
+	end
 endmodule

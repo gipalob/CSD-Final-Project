@@ -18,23 +18,48 @@
 // Additional Comments: 
 //
 //////////////////////////////////////////////////////////////////////////////////
-module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
+module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_Master_UCF.ucf
+	// "Normal" I/O Signals
+	SW, LED, BTN, rs232_tx, rs232_rx, CLK, 
+	// OLED Signals
+	SDIN, SCLK, DC, RES, VBAT, VDD,
+	// Audio Codec Signals
+	AUD_ADCLRCK, AUD_ADCDAT, AUD_DACLRCK, AUD_DACDAT, AUD_XCK, AUD_BCLK, AUD_I2C_SDAT, AUD_I2C_SCLK, AUD_MUTE, //PLL_LOCKED, // PLL_LOCKED isn't a valid net name in OUR UCF- PLL_LOCKED in sockit_top.ucf is pin AB4, which is LED[4]. We'll provide LED[4] to sockit_top.v
+	// RAM signals. This is the whopper
+	// DDR2 diff. CLK     |	DDR2 Control ->
+	hw_ram_ck, hw_ram_ckn, hw_ram_cke, hw_ram_casn, hw_ram_ldm, hw_ram_odt, hw_ram_rasn, hw_ram_udm, hw_ram_wen,
+	// DDR2 Diff. Ctrl Signals								   |DDR2 Data|DDR2 Addr | Bank Sel |
+	hw_ram_ldqs_n, hw_ram_ldqs_p, hw_ram_udqs_n, hw_ram_udqs_p, hw_ram_dq, hw_ram_ad, hw_ram_ba
+	);
     // Top-level Inputs and Outputs
 	// These connect directly to FPGA pins via the pin map
 	//
+
 	// Control - clk, rst, etc
-	input			reset;			// Remember: ACTIVE LOW!!!
 	input			clk;			// 100 MHz
+
+	// OLED
+	output SDIN, SCLK, DC, RES, VBAT, VDD; 
+
+	// Audio Codec
+	input AUD_ADCDAT;
+	inout AUD_ADCLRCK, AUD_DACLRCK, AUD_DACDAT, AUD_BCLK, AUD_I2C_SDAT;
+	output AUD_DACDAT, AUD_XCK, AUD_I2C_SCLK, AUD_MUTE;
+
 	// GPIO
-	input	[7:0]	switches;
-	input	[3:0]	buttons; //need to tie-in in UCF?
-	output	[7:0]	leds;
+	input	[7:0]	SW;
+	input	[3:0]	BTN;
+	output	[7:0]	LED;
+	
 	// RS232 Lines
 	input			rs232_rx;
 	output			rs232_tx;
 
+
 	// Wires and Register Declarations
-	//
+	wire reset;
+	assign reset = SW[0]; //active low reset - assign RESET to SW[0], we're using all buttons
+
 	// PicoBlaze Data Lines
 	wire	[7:0]	pb_port_id;
 	wire	[7:0]	pb_out_port;
@@ -58,16 +83,16 @@ module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
 
 	// Custom Picoblaze i/o - might need to be changed to reg
 	// inputs:
-	wire [7:0] numAudioFiles; //how many recordings are currently stored in the ram
-	wire [7:0] curVolumeLevel; //what the current audio level is
-	wire [7:0] stopRecording; //indicate to picoblaze to stop recording; max audiofile len met - raise to 0xFF if out of space  
+	reg [7:0] numAudioFiles; //how many recordings are currently stored in the ram
+	reg [7:0] curVolumeLevel; //what the current audio level is
+	reg [7:0] stopRecording; //indicate to picoblaze to stop recording; max audiofile len met - raise to 0xFF if out of space  
 
 	//outputs
-	wire [7:0] newVolumeLevel; // what the new volume level is
-	wire [7:0] newAudioFile;   // new audio file is being selected for recording - will be rasied to 0xFF when user starts recording
-	wire [7:0] delAudioFile;   // Index of file to delete - 0x00 no delete, 0x01 delete file 1, etc.
-	wire [7:0] playAudioFile;  // Index of file to play - 0x00 no play, 0x01 play file 1, etc.
-	wire [7:0] delAllFiles;    // delete all audio recordings - will be raised to 0xFF to indicate deletion of all files requested 
+	reg [7:0] newVolumeLevel; // what the new volume level is
+	reg [7:0] newAudioFile;   // new audio file is being selected for recording - will be rasied to 0xFF when user starts recording
+	reg [7:0] delAudioFile;   // Index of file to delete - 0x00 no delete, 0x01 delete file 1, etc.
+	reg [7:0] playAudioFile;  // Index of file to play - 0x00 no play, 0x01 play file 1, etc.
+	reg [7:0] delAllFiles;    // delete all audio recordings - will be raised to 0xFF to indicate deletion of all files requested 
  
     // LED wires
 	wire write_to_leds;
@@ -125,6 +150,9 @@ module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
 	wire new_oled_data_pres;
 	reg [511:0] new_oled_data;
 	reg [5:0] buffer_idx;
+	
+	//raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
+	assign new_oled_data_pres = pb_write_strobe & (pb_port_id == 8'h17) & (pb_out_port == 8'hFF);
 
 
     PmodOLEDCtrl oled_inst(
@@ -173,9 +201,6 @@ module top( switches, leds, buttons, rs232_tx, rs232_rx, reset, clk );
 	// These signals are effectively "write enable" lines for the UART and LED
 	// Driver modules. They must be asserted when PB is outputting to the
 	// corresponding port
-	
-	//raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
-	assign new_oled_data_pres = pb_write_strobe & (pb_port_id == 8'h17) & (pb_out_port == 8'hFF);
 
 	//manage picoblaze I/O ports, frame buffer writing
 	always @(posedge clk or posedge pb_reset) begin
