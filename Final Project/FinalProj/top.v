@@ -94,9 +94,9 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
     
     // stopRecording_in: Flag from top.v that tells the PicoBlaze to indicate to the user that recording has been stopped by the system- out of space, error, etc
     //                   0xFF to raise flag (1111 1111)
-	reg [7:0] numAudioFiles;
-	reg [7:0] curVolumeLevel;
-	reg [7:0] stopRecording;
+	wire [7:0] numAudioFiles; // will need to be reg from state machine
+	wire [7:0] curVolumeLevel; // will need to be reg from state machine
+	wire [7:0] stopRecording; // will need to be reg from state machine
 
 	// OUTPUT BEHAVIOR:
     // newVolume_out:     The new volume level, in decimal form, 0-16 (0x00 - 0x10)
@@ -124,8 +124,14 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	reg [7:0] delAllFiles;   
 	// char_out won't be wired in top.v - loading of display buffer will be procedural in "PB I/O / selection routing" always block
 	wire new_oled_data_pres;  // aka: dispDone_out
+	reg oled_reset;
+	reg oled_clk; 
+	
+	//Wire Assignments for PB I/O
 	assign new_oled_data_pres = pb_write_strobe & (pb_port_id == 8'h17) & (pb_out_port == 8'hFF); //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
-   wire oled_reset;
+	assign curVolumeLevel = (pb_write_strobe & (pb_port_id == 8'h11))? newVolumeLevel : 8'h08; //curVolumeLevel = newVolumeLevel if written to port, else 50% volume (8/16)
+	assign numAudioFiles = 8'h00;
+	assign stopRecording = 8'h00;
 	
 	
 	// LED wires
@@ -168,11 +174,16 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 
     //inst OLED screen - should (fingers crossed) be a verilog black box / stub for the imported netlist generated from VHDL project.
 	reg [511:0] new_oled_data;
-	reg [5:0] buffer_idx;
-	assign oled_reset = reset; // OLED controller expects active high reset, so we just tie it to the same reset as the rest of the system
+	reg [6:0] buffer_idx;
+	
+	always @ (posedge CLK) begin
+		oled_clk <= ~CLK;
+	end
+	
+	//assign oled_reset = reset; // OLED controller expects active high reset, so we just tie it to the same reset as the rest of the system
 	// currently seems to be generating errors about clock and RST input. unsure why 5/4/25
     PmodOLEDCtrl oled_inst(
-        .CLK(CLK),
+        .CLK(oled_clk), //100 mhz, opposite of cur clock for DDR
         .RST(oled_reset),
         .SDIN(SDIN), // Serial Data In - from FPGA to oled
         .SCLK(SCLK), // Serial Clock - from FPGA to oled
@@ -213,7 +224,9 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 			pb_in_port <= 0;
 			read_from_uart <= 0;
 			new_oled_data <= 512'b0;
+			oled_reset <= 1'b1;
 		end else begin
+			oled_reset <= 1'b0; // Deassert OLED reset
 			// Set pb input port to appropriate value
 			case(pb_port_id)
 				//POPULATE OUTPUTS FROM PICOBLAZE
