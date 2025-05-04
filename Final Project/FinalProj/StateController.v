@@ -20,7 +20,20 @@
 //////////////////////////////////////////////////////////////////////////////////
 module StateController(
     input clk,
-    input resets
+    input reset,
+    input [3:0] KEY,
+    input [3:0] SW,
+    output [3:0] LED,
+    inout AUD_ADCLRCK,
+    input AUD_ADCDAT,
+    inout AUD_DACLRCK,
+    output AUD_DACDAT,
+    output AUD_XCK,
+    inout AUD_BCLK,
+    output AUD_I2C_SCLK,
+    inout AUD_I2C_SDAT,
+    output AUD_MUTE,
+    output PLL_LOCKED
     );
 
     //From 'Final project considerations'
@@ -32,13 +45,18 @@ module StateController(
 
     //WIRES FOR RAM INTERFACE WRAPPER AND AUDIO CODEC NEEDED
 
-    wire [25:0] address;
+    wire [25:0] address = 26'b0;
     wire [31:0] data_in;
     wire [31:0] data_out;
     wire write_enable, read_request, read_ack;
     wire rd_data_pres;
     wire rdy;
 
+    //WIRES FOR AUDIO signals
+    wire [15:0] audio_in;
+    wire [15:0] audio_out;
+
+    // Instantiate RAM Interface
 	ram_interface_wrapper ramControl(
 		.address(write_address),
         .data_in(data_in),
@@ -74,43 +92,36 @@ module StateController(
         .ledRAM()
 	);
 
-    sockit_top audioCodec(
-	     .OSC_100MHz(clk), // this is ok- the sockit project calls the system CLK pin (D11) OSC_100MHZ, Anvyl_Master_UCF.cf calls D11 "CLK". Same thing, same freq.
 
-        .AUD_ADCLRCK(),
-        .AUD_ADCDAT(),
-
-        .AUD_DACLRCK(),
-        .AUD_DACDAT(),
-
-        .AUD_XCK(),
-        .AUD_BCLK(),
-
-        .AUD_I2C_SCLK(),
-        .AUD_I2C_SDAT(),
-
-        .AUD_MUTE(),
-	    .PLL_LOCKED(),
-	 
-        .KEY(), // [3:0]
-        .SW(),  // [3:0]
-        .LED(),  // [3:0]
-
-
-        .audio_input(), // [15:0]
-        .audio_output() // [15:0]
+    // Instantiate Audio Codec System
+    sockit_top audioSystem (
+        .OSC_100MHz(clk),
+        .AUD_ADCLRCK(AUD_ADCLRCK),
+        .AUD_ADCDAT(AUD_ADCDAT),
+        .AUD_DACLRCK(AUD_DACLRCK),
+        .AUD_DACDAT(AUD_DACDAT),
+        .AUD_XCK(AUD_XCK),
+        .AUD_BCLK(AUD_BCLK),
+        .AUD_I2C_SCLK(AUD_I2C_SCLK),
+        .AUD_I2C_SDAT(AUD_I2C_SDAT),
+        .AUD_MUTE(AUD_MUTE),
+        .PLL_LOCKED(PLL_LOCKED),
+        .KEY(KEY),
+        .SW(SW),
+        .LED(LED),
+        .audio_input(audio_input),
+        .audio_output(audio_output)
     );
 
-    // Dummy State Logic: 00 = IDLE, 01 = WRITE, 10 = READ
-    reg [1:0] state;
+    // RAM State Logic: 00 = IDLE, 01 = WRITE, 10 = READ
+    reg [1:0] state = 2'b00;
     reg [31:0] read_data;
 
+    // Alius for RAM States
     localparam IDLE = 2'b00,
     WRITE = 2'b01,
     READ = 2'b10,
     DONE = 2'b11;
-
-    // state = IDLE; can't assign outside of always block if reg -ben
     
     // USING THE RAM:
 
@@ -126,7 +137,12 @@ module StateController(
     // - Completed when read_done is high
     // - Find stored value inside read_data
     
+
+    // FOR TEST: SW[0] = WRITE, SW[1] = READ
+
+    // State Logic for RAM
     always @(posedge clk or posedge reset) begin
+        // On Reset, wipe inputs and signals, set State to IDLE
         if (reset) begin
             state <= IDLE;
             address <= 26'b0;
@@ -137,36 +153,40 @@ module StateController(
             read_done <= 1'b0;
         end 
         else begin
+        // If No Reset, use switch cases to handle state logic
             case (state)
+                // On IDLE, listen for start_write or start_read to change state
                 IDLE: begin
                     write_done <= 1'b0;
                     read_done <= 1'b0;
-                    if (start_write && rdy) begin
+                    if (SW[0]) begin
                         state <= WRITE;
                     end
-                    else if (start_read && rdy) begin
+                    else if (SW[1]) begin
                         state <= READ;
                         address <= 26'b0;
                     end
                 end
-
+                // On WRITE, set write_enable high to store data_in at address, before moving to DONE state
                 WRITE: begin
                     if (rdy) begin
+                        data_in <= {16'b0, audio_in}
                         write_enable <= 1'b1;
                         state <= DONE;
                     end
                 end
-
+                // On READ, set read_request high to store the value at address in data_out, before relaying to read_data and moving to DONE state
                 READ: begin
                     if (rdy) begin
                         read_request <= 1'b1;
                         if (read_ack) begin
+                            audio_out <= data_out[15:0];
                             read_data <= data_out;
                             state <= DONE;
                         end
                     end
                 end
-
+                // On DONE, set write_enable and read_enable low, and set the corresponding output signal low before moving to IDLE state
                 DONE: begin
                     write_enable <= 1'b0;
                     read_request <= 1'b0;
@@ -179,4 +199,6 @@ module StateController(
             endcase
         end
 	end
+
+
 endmodule
