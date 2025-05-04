@@ -146,7 +146,42 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	
 
     //inst ram + audio state machine, provide top level I/O
-
+	StateController ramAudioStateMachine (
+		// GPIO
+		.CLK(CLK),
+		.reset(reset),
+		//sockit_top I/O
+		.AUD_ADCLRCK(AUD_ADCLRCK),
+		.AUD_ADCDAT(AUD_ADCDAT),
+		.AUD_DACLRCK(AUD_DACLRCK),
+		.AUD_DACDAT(AUD_DACDAT),
+		.AUD_XCK(AUD_XCK),
+		.AUD_BCLK(AUD_BCLK),
+		.AUD_I2C_SDAT(AUD_I2C_SDAT),
+		.AUD_I2C_SCLK(AUD_I2C_SCLK),
+		.AUD_MUTE(AUD_MUTE),
+		.PLL_LOCKED(), // PLL_LOCKED isn't a valid net name in OUR UCF- PLL_LOCKED in sockit_top.ucf is pin AB4, which is LED[4]. We'll provide LED[4] to sockit_top.v
+		
+		// Outputs
+		.hw_ram_ck(hw_ram_ck), 
+		.hw_ram_ckn(hw_ram_ckn), 
+		.hw_ram_cke(hw_ram_cke), 
+		.hw_ram_rasn(hw_ram_rasn), 
+		.hw_ram_casn(hw_ram_casn),
+		.hw_ram_wen(hw_ram_wen),  
+		.hw_ram_udm(hw_ram_udm), 
+		.hw_ram_ldm(hw_ram_ldm), 
+		.hw_ram_odt(hw_ram_odt), 
+		.hw_ram_udqs_p(hw_ram_udqs_p), 
+		.hw_ram_udqs_n(hw_ram_udqs_n), 
+		.hw_ram_ldqs_p(hw_ram_ldqs_p), 
+		.hw_ram_ldqs_n(hw_ram_ldqs_n),  
+		.hw_ram_ba(hw_ram_ba),
+		.hw_ram_ad(hw_ram_ad), 
+		.hw_ram_dq(hw_ram_dq),
+		.hw_rzq_pin(), // ??
+		.hw_zio_pin() // ??
+	);
 
 
 	// LED Driver and control logic

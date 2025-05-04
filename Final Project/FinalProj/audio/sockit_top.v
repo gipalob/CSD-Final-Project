@@ -14,7 +14,7 @@
 //  SW0 - Active Low Reset
 
 module sockit_top (
-	 input  OSC_100MHz,
+	input  OSC_100MHz,
 
     inout  AUD_ADCLRCK,
     input  AUD_ADCDAT,
@@ -30,9 +30,10 @@ module sockit_top (
 
     output AUD_MUTE,
 	output PLL_LOCKED,
-	 
-    input  [3:0] KEY,
-    input  [3:0] SW,
+	
+    input reset, //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
+    //input  [3:0] KEY,
+    //input  [3:0] SW, // SW not needed (?), used as input to audio_effects module
     output [3:0] LED,
 
 
@@ -40,7 +41,7 @@ module sockit_top (
     output [15:0] audio_output
 );
 
-wire reset = !KEY[0];
+//wire reset = !KEY[0]; reset alr tied to SW[0] in top.v
 wire main_clk;
 wire audio_clk;
 

@@ -19,21 +19,42 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 module StateController(
-    input clk,
-    input reset,
-    input [3:0] KEY,
-    input [3:0] SW,
-    output [3:0] LED,
-    inout AUD_ADCLRCK,
-    input AUD_ADCDAT,
-    inout AUD_DACLRCK,
-    output AUD_DACDAT,
-    output AUD_XCK,
-    inout AUD_BCLK,
-    output AUD_I2C_SCLK,
-    inout AUD_I2C_SDAT,
-    output AUD_MUTE,
-    output PLL_LOCKED
+        input clk,
+        input reset,
+        //input [3:0] KEY, //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
+        //input [3:0] SW,  // SW used for CTRL to audio_effects, not used - except for the testing here? is that the best way?
+        output [3:0] LED,
+        inout AUD_ADCLRCK,
+        input AUD_ADCDAT,
+        inout AUD_DACLRCK,
+        output AUD_DACDAT,
+        output AUD_XCK,
+        inout AUD_BCLK,
+        output AUD_I2C_SCLK,
+        inout AUD_I2C_SDAT,
+        output AUD_MUTE,
+        output PLL_LOCKED,
+        // DDR2 diff clk
+        output hw_ram_ck, 
+        output hw_ram_ckn, 
+        output hw_ram_cke, 	
+        // DDR2 control signals
+        output hw_ram_rasn, 
+        output hw_ram_casn, 
+        output hw_ram_wen, 
+        output hw_ram_udm, 
+        output hw_ram_ldm, 
+        output hw_ram_odt,
+        // DDR2 diff. control signals
+        output hw_ram_udqs_p, 
+        output hw_ram_udqs_n, 
+        output hw_ram_ldqs_p, 
+        output hw_ram_ldqs_n,
+        output [2:0] hw_ram_ba, // DDR2 bank select signals
+        output [12:0] hw_ram_ad, // DDR2 address signal
+        inout [15:0] hw_ram_dq, // DDR2 data signal
+        inout hw_rzq_pin, // ??
+        inout hw_zio_pin  // ??
     );
 
     //From 'Final project considerations'
@@ -46,9 +67,9 @@ module StateController(
     //WIRES FOR RAM INTERFACE WRAPPER AND AUDIO CODEC NEEDED
 
     wire [25:0] address = 26'b0;
-    wire [31:0] data_in;
-    wire [31:0] data_out;
-    wire write_enable, read_request, read_ack;
+    reg [31:0] data_in;
+    reg [31:0] data_out;
+    reg write_enable, read_request, read_ack;
     wire rd_data_pres;
     wire rdy;
 
@@ -66,26 +87,26 @@ module StateController(
         .data_out(data_out),
         .reset(reset),
         .clk(clk),
-        .hw_ram_rasn(),
-        .hw_ram_casn(),
-        .hw_ram_wen(),
-        .hw_ram_ba(),
-        .hw_ram_udqs_p(),
-        .hw_ram_udqs_n(),
-        .hw_ram_ldqs_p(),
-        .hw_ram_ldqs_n(),
-        .hw_ram_udm(),
-        .hw_ram_ldm(),
-        .hw_ram_ck(),
-        .hw_ram_ckn(),
-        .hw_ram_cke(),
-        .hw_ram_odt(),
-        .hw_ram_ad(),
-        .hw_ram_dq(),
+        .hw_ram_rasn(hw_ram_rasn),
+        .hw_ram_casn(hw_ram_casn),
+        .hw_ram_wen(hw_ram_wen),
+        .hw_ram_ba(hw_ram_ba),
+        .hw_ram_udqs_p(hw_ram_udqs_p),
+        .hw_ram_udqs_n(hw_ram_udqs_n),
+        .hw_ram_ldqs_p(hw_ram_ldqs_p),
+        .hw_ram_ldqs_n(hw_ram_ldqs_n),
+        .hw_ram_udm(hw_ram_udm),
+        .hw_ram_ldm(hw_ram_ldm),
+        .hw_ram_ck(hw_ram_ck),
+        .hw_ram_ckn(hw_ram_ckn),
+        .hw_ram_cke(hw_ram_cke),
+        .hw_ram_odt(hw_ram_odt),
+        .hw_ram_ad(hw_ram_ad),
+        .hw_ram_dq(hw_ram_dq),
         .hw_rzq_pin(),
         .hw_zio_pin(),
-        .clkout(),
-        .sys_clk(),
+        .clkout(),  // 37.5 MHz CLK out... copy of sys_clk? idk where this routes
+        .sys_clk(), //37.5MHz CLK for ram
         .rdy(rdy),
         .rd_data_pres(rd_data_pres),
         .max_ram_address(),
@@ -96,6 +117,7 @@ module StateController(
     // Instantiate Audio Codec System
     sockit_top audioSystem (
         .OSC_100MHz(clk),
+        .reset(reset),
         .AUD_ADCLRCK(AUD_ADCLRCK),
         .AUD_ADCDAT(AUD_ADCDAT),
         .AUD_DACLRCK(AUD_DACLRCK),
@@ -106,8 +128,8 @@ module StateController(
         .AUD_I2C_SDAT(AUD_I2C_SDAT),
         .AUD_MUTE(AUD_MUTE),
         .PLL_LOCKED(PLL_LOCKED),
-        .KEY(KEY),
-        .SW(SW),
+        // .KEY(KEY), //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
+        // .SW(SW),
         .LED(LED),
         .audio_input(audio_input),
         .audio_output(audio_output)
@@ -170,7 +192,7 @@ module StateController(
                 // On WRITE, set write_enable high to store data_in at address, before moving to DONE state
                 WRITE: begin
                     if (rdy) begin
-                        data_in <= {16'b0, audio_in}
+                        data_in <= {16'b0, audio_in}; // this might be an issue... 16 bits of each block wasted? idk probably no issue
                         write_enable <= 1'b1;
                         state <= DONE;
                     end
