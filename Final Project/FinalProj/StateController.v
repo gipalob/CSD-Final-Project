@@ -164,7 +164,7 @@ module StateController(
                     end
                     else if (SW[1]) begin
                         state <= READ;
-                        address <= 26'b0;
+
                     end
                 end
                 // On WRITE, set write_enable high to store data_in at address, before moving to DONE state
