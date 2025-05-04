@@ -30,6 +30,7 @@ CONSTANT newVolume_out    , 11    ; new volume level (0-16)
 CONSTANT newAudioFlag_out , 12    ; flag for creating new audio file (0x00, 0xFF)
 CONSTANT delAudioFile_out , 13    ; delete audio file selAudioFile_out (0x00, 0xFF)
 CONSTANT playAudioFile_out, 14    ; play audio file selAudioFile_out (0x00, 0xFF)
+CONSTANT playPause_out    , 18    ; play/pause flag (0x00, 0xFF)
 CONSTANT delAllFile_out   , 15    ; delete all audio files (0x00, 0xFF)
 CONSTANT char_out         , 16    ; ASCII character to add to framebuff in hex
 CONSTANT dispDone_out     , 17    ; flag to indicate entire display has been written (0x00, 0xFF)
@@ -480,10 +481,38 @@ now_playing_disp:
     LOAD s0, ascii_RBKT ;16 CHARS, END DISPLAY L2
     OUTPUT s0, char_out
 
-    ; L3 is all MINUS, use char_loop
-    LOAD s0, ascii_MINUS 
-    LOAD s3, 01 ; set s3 to 1 - one row to print
-    CALL char_loop ; print 16 MINUS
+    LOAD s0, ascii_B ;DISPLAY L3 START
+    OUTPUT s0, char_out
+    LOAD s0, ascii_T
+    OUTPUT s0, char_out
+    LOAD s0, ascii_N
+    OUTPUT s0, char_out
+    LOAD s0, ascii_1
+    OUTPUT s0, char_out
+    LOAD s0, ascii_COLON
+    OUTPUT s0, char_out
+    LOAD s0, ascii_SPACE
+    OUTPUT s0, char_out
+    LOAD s0, ascii_P
+    OUTPUT s0, char_out
+    LOAD s0, ascii_l
+    OUTPUT s0, char_out
+    LOAD s0, ascii_a
+    OUTPUT s0, char_out
+    LOAD s0, ascii_y
+    OUTPUT s0, char_out
+    LOAD s0, ascii_FWDSLASH
+    OUTPUT s0, char_out
+    LOAD s0, ascii_P
+    OUTPUT s0, char_out
+    LOAD s0, ascii_a
+    OUTPUT s0, char_out
+    LOAD s0, ascii_u
+    OUTPUT s0, char_out
+    LOAD s0, ascii_s
+    OUTPUT s0, char_out
+    LOAD s0, ascii_e    ;16 CHARS, END DISPLAY L3
+    OUTPUT s0, char_out
 
     LOAD s0, ascii_LBKT ;DISPLAY L4 START
     OUTPUT s0, char_out
@@ -1436,6 +1465,11 @@ del_conf_all: ; current screen is del_conf, BTN2 pressed to indicate delete all
 
 
 
+play_pause:
+    LOAD s1, FF
+    OUTPUT s1, playPause_out ; set playPause_out to 0xFF to indicate start play / pause playback
+    JUMP wait_buttons ; go back to wait_buttons
+
 stop_play_home: ; stop playback and go home - called if current disp is now_playing && btn0
     LOAD s1, 00
     OUTPUT s1, playAudioFile_out ; set playAudioFile_out to 8'b0', stop playback
@@ -1536,6 +1570,9 @@ btn1Pressed:
 
     COMPARE s2, 04            ; if current disp is volume screen
     JUMP Z, wait_buttons ; then go back to wait_buttons - BTN1 has no function on volume screen
+
+    COMPARE s2, 05            ; if current disp is now playing screen
+    JUMP Z, play_pause        ; then play / pause
 
     JUMP select_handler     ; otherwise (if display is delete (01) or playback (03)), go to select handler
 
@@ -1640,6 +1677,7 @@ now_playing: ; function for now playing screen - will call now_playing, wait for
     LOAD s0, s0   ; nop
     LOAD s0, 05 ; indicate what our current screen is 
     STORE s0, 00  ; store current display in memory
+    LOAD s9, 00 ; set s9 to 0, will be used to track if we're playing or not for play/pause flag out
     CALL now_playing_disp
     JUMP wait_buttons
 

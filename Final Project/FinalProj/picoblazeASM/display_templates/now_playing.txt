@@ -1,4 +1,4 @@
 | Now Playing: |
 [ Recording NN ]
-----------------
+BTN1: Play/Pause
 [ BTN0 -> Home ]

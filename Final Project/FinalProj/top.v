@@ -112,6 +112,9 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
     // playAudioFile_out: User-seleced audio file for playback, in range 1 - numAudioFiles_in (inclusive)
     //                    0x00 to indicate no file selected, 0x01 to indicate file 1, etc. Held for 6 cycles.
 
+	// playPause_out:    Flag to indicate that the user has pressed the play/pause button. 
+	//                   0x00 to indicate no status, 0xFF to indicate pause or start playback.
+
     // delAllFile_out:    Delete all audio files (0x00, 0xFF)
 
     // char_out:          ASCII character to add to framebuff in hex
@@ -122,6 +125,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	reg [7:0] delAudioFile;   
 	reg [7:0] playAudioFile;  
 	reg [7:0] delAllFiles;   
+	wire [7:0] playPause;      // playPause_out
 	// char_out won't be wired in top.v - loading of display buffer will be procedural in "PB I/O / selection routing" always block
 	wire new_oled_data_pres;  // aka: dispDone_out
 	reg oled_reset;
@@ -130,6 +134,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	//Wire Assignments for PB I/O
 	assign new_oled_data_pres = pb_write_strobe & (pb_port_id == 8'h17) & (pb_out_port == 8'hFF); //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
 	assign curVolumeLevel = (pb_write_strobe & (pb_port_id == 8'h11))? newVolumeLevel : 8'h08; //curVolumeLevel = newVolumeLevel if written to port, else 50% volume (8/16)
+	assign playPause = (pb_write_strobe & (pb_port_id == 8'h18))? pb_out_port : 8'h00; //playPause = newVolumeLevel if written to port, else 0
 	assign numAudioFiles = 8'h00;
 	assign stopRecording = 8'h00;
 	
