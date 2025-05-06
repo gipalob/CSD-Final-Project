@@ -28,7 +28,6 @@ module sockit_top (
     output AUD_I2C_SCLK,
     inout  AUD_I2C_SDAT,
 
-    output AUD_MUTE,
 	output PLL_LOCKED,
 	
     input reset, //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
@@ -36,17 +35,17 @@ module sockit_top (
     //input  [3:0] SW, // SW not needed (?), used as input to audio_effects module
     output [3:0] LED,
 
-
-    input [15:0] audio_input,
-    output [15:0] audio_output
+    output [1:0] sample_end,
+    output [1:0] sample_req,
+    output [15:0] audio_input, //microphone input to the codec
+    input [15:0] audio_output, //data for speaker output
+    input [6:0] binAudioLevel //7-bit audio level from top.v - an input to the audio codec to be loaded into codec's regs
 );
 
 //wire reset = !KEY[0]; reset alr tied to SW[0] in top.v
 wire main_clk;
 wire audio_clk;
 
-wire [1:0] sample_end;
-wire [1:0] sample_req;
 // wire [15:0] audio_output;
 // wire [15:0] audio_input;
 
@@ -64,14 +63,13 @@ clk_wiz_v3_6 pll (
 i2c_av_config av_config (
     .clk (main_clk),
     .reset (reset),
+    .binAudioLevel (binAudioLevel), //7-bit audio level from top.v - an input to the audio codec to be loaded into codec's regs
     .i2c_sclk (AUD_I2C_SCLK),
     .i2c_sdat (AUD_I2C_SDAT),
     .status (LED)
 );
 
 assign AUD_XCK = audio_clk;
-assign AUD_MUTE = 1'b1;  // active low, so set to 1 and disable mute
-
 // Serial to parallel conversion 
 audio_codec ac (
     .clk (audio_clk),

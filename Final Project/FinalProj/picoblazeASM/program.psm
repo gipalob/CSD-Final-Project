@@ -28,8 +28,8 @@ CONSTANT stopRecording_in , 08    ; stop recording signal
 ; custom outputs
 CONSTANT newVolume_out    , 11    ; new volume level (0-16)
 CONSTANT newAudioFlag_out , 12    ; flag for creating new audio file (0x00, 0xFF)
-CONSTANT delAudioFile_out , 13    ; delete audio file selAudioFile_out (0x00, 0xFF)
-CONSTANT playAudioFile_out, 14    ; play audio file selAudioFile_out (0x00, 0xFF)
+CONSTANT delAudioFile_out , 13    ; index of audio file to be deleted
+CONSTANT playAudioFile_out, 14    ; index of audio file to be played
 CONSTANT playPause_out    , 18    ; play/pause flag (0x00, 0xFF)
 CONSTANT delAllFile_out   , 15    ; delete all audio files (0x00, 0xFF)
 CONSTANT char_out         , 16    ; ASCII character to add to framebuff in hex
@@ -1471,7 +1471,7 @@ play_pause:
     JUMP wait_buttons ; go back to wait_buttons
 
 stop_play_home: ; stop playback and go home - called if current disp is now_playing && btn0
-    LOAD s1, 00
+    LOAD s1, FF
     OUTPUT s1, playAudioFile_out ; set playAudioFile_out to 8'b0', stop playback
     JUMP home_screen_load ; go back to home screen
 
@@ -1489,7 +1489,7 @@ stop_save_rec:
     COMPARE s5, 00
     JUMP Z, wait_buttons       ; if not recording, go back to wait_buttons
                                     ; otherwise, stop recording
-    LOAD s5, 00                     ; set s5 to 0 - recording is done       
+    LOAD s5, FF                     ; set s5 to 0 - recording is done       
     OUTPUT s5, newAudioFlag_out     ; set newAudioFlag_out to 0x00 - hold LOW while we're not recording
     JUMP record_control
 
