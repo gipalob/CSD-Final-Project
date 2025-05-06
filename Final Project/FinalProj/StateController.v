@@ -19,7 +19,11 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 module StateController(
-        input clk, //100mhz
+        input clk, //100mhz for RAM
+        input audio_clk, //11.2896mhz for audio codec
+        input main_clk, //50mhz for audio codec
+        input OSC_100MHZ, //100mhz for codec
+        input pb_clk, //picoblaze clock
         input reset,
         //I/O to/from picoblaze through top.v:
         input [6:0] binAudioLevel, //7-bit audio level from top.v - an input to the audio codec to be loaded into codec's regs
@@ -37,12 +41,10 @@ module StateController(
         input AUD_ADCDAT,
         inout AUD_DACLRCK,
         output AUD_DACDAT,
-        output AUD_XCK,
         inout AUD_BCLK,
         output AUD_I2C_SCLK,
         inout AUD_I2C_SDAT,
         //no aud_mute, going to be controlled in top.v
-        output PLL_LOCKED,
         // DDR2 diff clk
         output hw_ram_ck, 
         output hw_ram_ckn, 
@@ -127,13 +129,14 @@ module StateController(
 
     // Instantiate Audio Codec System
     sockit_top audioSystem (
-        .OSC_100MHz(clk),
+        .OSC_100MHz(OSC_100MHz),
+        .main_clk(main_clk),
+        .audio_clk(audio_clk),
         .reset(reset),
         .AUD_ADCLRCK(AUD_ADCLRCK),
         .AUD_ADCDAT(AUD_ADCDAT),
         .AUD_DACLRCK(AUD_DACLRCK),
         .AUD_DACDAT(AUD_DACDAT),
-        .AUD_XCK(AUD_XCK), //output from sockit_top - the 11.2896 MHz clock for the audio codec
         .AUD_BCLK(AUD_BCLK),
         .AUD_I2C_SCLK(AUD_I2C_SCLK),
         .AUD_I2C_SDAT(AUD_I2C_SDAT),
@@ -243,7 +246,7 @@ module StateController(
 
     // the picoblaze will only TEMPORARILY output the flags- we need to have them be registers here to hold the state of the system
     //     we also need to manage our table of currently recorded files here
-    always @(posedge clk or posedge reset) begin
+    always @(posedge pb_clk or posedge reset) begin
         if (reset) begin
             io_state     <= IO_IDLE;
             updWrAddr    <= 1'b0;

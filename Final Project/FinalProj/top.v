@@ -141,6 +141,17 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	assign new_oled_data_pres = (pb_write_strobe && (pb_port_id == 8'h17 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
 	assign playPause          = (pb_write_strobe && (pb_port_id == 8'h18 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //playPause = newVolumeLevel if written to port, else 0
 	
+	wire main_clk, audio_clk, pb_clk, OSC_100MHZ;
+	clk_wiz_v3_6 pll (
+		.CLK_IN1 (CLK),
+		.CLK_OUT1 (main_clk),   // 50 MHz
+		.CLK_OUT2 (audio_clk),  // 11.2896 MHz
+		.CLK_OUT3 (pb_clk),
+		.CLK_OUT4 (OSC_100MHZ),
+		.RESET (reset),
+		.LOCKED (PLL_LOCKED)
+	);
+	assign AUD_XCK = audio_clk;
 	
 	
 	
@@ -154,18 +165,20 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	StateController ramAudioStateMachine (
 		// GPIO
 		.clk(CLK),
+		.audio_clk(audio_clk),
+		.main_clk(main_clk),
+		.OSC_100MHZ(OSC_100MHZ),
+		.pb_clk(pb_clk),
 		.reset(reset),
 		//sockit_top I/O
 		.AUD_ADCLRCK(AUD_ADCLRCK),
 		.AUD_ADCDAT(AUD_ADCDAT),
 		.AUD_DACLRCK(AUD_DACLRCK),
 		.AUD_DACDAT(AUD_DACDAT),
-		.AUD_XCK(AUD_XCK),
 		.AUD_BCLK(AUD_BCLK),
 		.AUD_I2C_SDAT(AUD_I2C_SDAT),
 		.AUD_I2C_SCLK(AUD_I2C_SCLK),
 		// no aud mute passed- we're controlling that here
-		.PLL_LOCKED(), // PLL_LOCKED isn't a valid net name in OUR UCF- PLL_LOCKED in sockit_top.ucf is pin AB4, which is LED[4]. We'll provide LED[4] to sockit_top.v
 		
 		//I/O signals to/from PicoBlaze
 		.binAudioLevel(binVolumeLevel),
@@ -231,14 +244,10 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	reg [511:0] new_oled_data;
 	reg [6:0] buffer_idx;
 	
-	always @ (posedge CLK) begin
-		oled_clk <= ~CLK;
-	end
-	
 	//assign oled_reset = reset; // OLED controller expects active high reset, so we just tie it to the same reset as the rest of the system
 	// currently seems to be generating errors about clock and RST input. unsure why 5/4/25
     PmodOLEDCtrl oled_inst(
-        .CLK(oled_clk), //100 mhz, opposite of cur clock for DDR
+        .CLK(pb_clk),
         .RST(oled_reset),
         .SDIN(SDIN), // Serial Data In - from FPGA to oled
         .SCLK(SCLK), // Serial Clock - from FPGA to oled
@@ -268,13 +277,13 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.interrupt(pb_interrupt),
 		.interrupt_ack(),
 		.reset(pb_reset),
-		.clk(CLK)
+		.clk(pb_clk)
 	);	
 	
 	// PB I/O selection/routing
 	// Handle PicoBlaze Output Port Logic
 	//manage picoblaze I/O ports, frame buffer writing
-	always @(posedge CLK or posedge pb_reset) begin
+	always @(posedge pb_clk or posedge pb_reset) begin
 		if(pb_reset) begin
 			pb_in_port <= 0;
 			//read_from_uart <= 0;

@@ -15,6 +15,8 @@
 
 module sockit_top (
 	input  OSC_100MHz,
+    input  main_clk,
+    input audio_clk,
 
     inout  AUD_ADCLRCK,
     input  AUD_ADCDAT,
@@ -22,7 +24,6 @@ module sockit_top (
     inout  AUD_DACLRCK,
     output AUD_DACDAT,
 
-    output AUD_XCK,
     inout  AUD_BCLK,
 
     output AUD_I2C_SCLK,
@@ -42,22 +43,9 @@ module sockit_top (
     input [6:0] binAudioLevel //7-bit audio level from top.v - an input to the audio codec to be loaded into codec's regs
 );
 
-//wire reset = !KEY[0]; reset alr tied to SW[0] in top.v
-wire main_clk;
-wire audio_clk;
-
 // wire [15:0] audio_output;
 // wire [15:0] audio_input;
 
-// Clock PLL that synthesizes two frequencies: 50 MHz and 11.2896 MHz
-// Input 100 MHz 
-clk_wiz_v3_6 pll (
-	 .CLK_IN1 (OSC_100MHz),
-	 .CLK_OUT1 (main_clk),   // 50 MHz
-    .CLK_OUT2 (audio_clk),  // 11.2896 MHz
-	 .RESET (reset),
-	 .LOCKED (PLL_LOCKED)
-);
 
 // I2C Protocol - FPGA is Master, Codec is Slave
 i2c_av_config av_config (
@@ -69,7 +57,6 @@ i2c_av_config av_config (
     .status (LED)
 );
 
-assign AUD_XCK = audio_clk;
 // Serial to parallel conversion 
 audio_codec ac (
     .clk (audio_clk),
