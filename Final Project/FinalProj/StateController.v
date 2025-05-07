@@ -20,7 +20,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 module StateController(
         input ram_clk, //37.5MHZ ram CLK
-        input OSC_100MHz, //100mhz
+        input clk_100MHz, //100mhz
         input aud_clk, //11.2896mhz for codec
         input reset,
 
@@ -29,7 +29,7 @@ module StateController(
         input [1:0] sample_end,
         input [1:0] sample_req,
 
-        input read_ack,
+        output reg read_ack,
         input rdy,
         input [31:0] data_out,
         output reg [31:0] data_in,
@@ -158,7 +158,7 @@ module StateController(
 
     // the picoblaze will only TEMPORARILY output the flags- we need to have them be registers here to hold the state of the system
     //     we also need to manage our table of currently recorded files here
-    always @(posedge OSC_100MHz or posedge reset) begin
+    always @(posedge clk_100MHz or posedge reset) begin
         if (reset) begin
             io_state     <= IO_IDLE;
             updWrAddr    <= 1'b0;
@@ -361,20 +361,20 @@ module StateController(
                 case (read_state)
                     READ_IDLE: begin
                         if (playback && !playback_fifo_full) begin
+                            read_ack <= 1'b0;
                             read_request <= 1'b1; //set read request to 1
                             read_address <= read_address + 1'b1; //increment read address
                             read_state <= READ_WAIT; //go to wait state
                         end 
                     end
                     READ_WAIT: begin
-                        if (read_ack) begin //if read ack is high, we can read from RAM
-                            if (!playback_fifo_full) begin //if play FIFO isn't full
-                                play_fifo_din <= data_out; //set play FIFO din to data out from RAM
-                                write_to_play_FIFO <= 1'b1; //set write to play FIFO to 1
-                                read_state <= READ_IDLE; //go back to IDLE   
-                            end
-                            //if FIFO full, continue waiting
+                        if (!playback_fifo_full) begin //if play FIFO isn't full
+                            read_ack <= 1'b1; //set read ack to 1
+                            play_fifo_din <= data_out; //set play FIFO din to data out from RAM
+                            write_to_play_FIFO <= 1'b1; //set write to play FIFO to 1
+                            read_state <= READ_IDLE; //go back to IDLE   
                         end
+                        //if FIFO full, continue waiting
                         //if not read_ack, wait
                     end
                 endcase

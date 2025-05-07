@@ -28,14 +28,14 @@
 #	NET "SW[7]"	LOC= P8	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L23P_3,	Sch name = SW7
 
 ## LEDs
-	NET "LED[0]"	LOC=W3	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L9P_3,		Sch name = LD0
-	NET "LED[1]"	LOC=Y4		|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L7N_3,		Sch name = LD1
-	NET "LED[2]"	LOC=Y1		|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L2N_3,		Sch name = LD2
-	NET "LED[3]"	LOC=Y3		|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L8P_3,		Sch name = LD3
-	NET "LED[4]"	LOC=AB4	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L12N_3,	Sch name = LD4
-	NET "LED[5]"	LOC=W1	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L9N_3,		Sch name = LD5
-	NET "PLL_LOCKED"	LOC=AB3	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L8N_3,		Sch name = LD6
-	NET "PLL_LOCKED2"	LOC=AA4	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L12P_3,	Sch name = LD7
+	NET "LED[0]"	LOC=W3;#	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L9P_3,		Sch name = LD0
+	NET "LED[1]"	LOC=Y4;#	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L7N_3,		Sch name = LD1
+	NET "LED[2]"	LOC=Y1;#	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L2N_3,		Sch name = LD2
+	NET "LED[3]"	LOC=Y3;#	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L8P_3,		Sch name = LD3
+	NET "LED[4]"	LOC=AB4;#	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L12N_3,	Sch name = LD4
+	NET "LED[5]"	LOC=W1;#	|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L9N_3,		Sch name = LD5
+	NET "PLL_LOCKED"	LOC=AB3	;#|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L8N_3,		Sch name = LD6
+	NET "PLL_LOCKED2"	LOC=AA4	;#|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L12P_3,	Sch name = LD7
 
 ## GYR LEDs
 	#NET	"LDT1G"	LOC="T7"		|	IOSTANDARD = LVCMOS18;	#Bank = 3, pin name = IO_L10N_3,		Sch name = LDT1-G
@@ -47,10 +47,10 @@
 
 
 ## Buttons
-	NET "BTN[0]"	LOC = E6		|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L82P_3,	Sch name = BTN0
-	NET "BTN[1]"	LOC = D5		|	IOSTANDARD=LVCMOS18; 		#Bank = 3, pin name = IO_L82N_3,	Sch name = BTN1
-	NET "BTN[2]"	LOC = A3		|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L83P_3,	Sch name = BTN2
-	NET "BTN[3]"	LOC = AB9		|	IOSTANDARD=LVCMOS33;
+	NET "BTN[0]"	LOC = E6;#		|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L82P_3,	Sch name = BTN0
+	NET "BTN[1]"	LOC = D5;#		|	IOSTANDARD=LVCMOS18; 		#Bank = 3, pin name = IO_L82N_3,	Sch name = BTN1
+	NET "BTN[2]"	LOC = A3;#		|	IOSTANDARD=LVCMOS18;		#Bank = 3, pin name = IO_L83P_3,	Sch name = BTN2
+	NET "BTN[3]"	LOC = AB9;#		|	IOSTANDARD=LVCMOS33;
 
 ## 7 Segment Display
 	#NET "SEG[0]"	LOC=AA21	|	IOSTANDARD=LVCMOS33;			#Bank = 1, pin name = IO_L63P_1,	Sch name = 7SD-AA
@@ -143,8 +143,8 @@
 	#NET "USB2_DATA"	LOC=L17	|	IOSTANDARD=LVCMOS33;			#Bank = 1, pin name = IO_L40P_GCLK11_M1A5_1,	Sch name = USBH2-DATA
 	
 ## RS232 - below is copied from loopback.ucf (lab6), original from Anvyl_Master_UCF still commented out below
-	NET "rs232_tx" LOC =T20;	#	| 	IOSTANDARD = LVCMOS33;
-	NET "rs232_rx" LOC =T19;	# 	| 	IOSTANDARD = LVCMOS33;
+	#NET "rs232_tx" LOC =T20;	#	| 	IOSTANDARD = LVCMOS33;
+	#NET "rs232_rx" LOC =T19;	# 	| 	IOSTANDARD = LVCMOS33;
 	#NET "RS232_Uart_TX"	LOC =T19		| 	IOSTANDARD = "LVCMOS33";
 	#NET "RS232_Uart_RX"	LOC =T20 		| 	IOSTANDARD = "LVCMOS33";
 	

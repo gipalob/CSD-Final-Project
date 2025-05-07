@@ -52,14 +52,14 @@ module ram_interface_wrapper#
 	output hw_ram_wen;
 	output [2:0] hw_ram_ba;
 	
-//	inout hw_ram_udqs_p;
-//	inout hw_ram_udqs_n;
-//	inout hw_ram_ldqs_p;
-//	inout hw_ram_ldqs_n;
-	output hw_ram_udqs_p;
-	output hw_ram_udqs_n;
-	output hw_ram_ldqs_p;
-	output hw_ram_ldqs_n;
+	inout hw_ram_udqs_p;
+	inout hw_ram_udqs_n;
+	inout hw_ram_ldqs_p;
+	inout hw_ram_ldqs_n;
+	// output hw_ram_udqs_p;
+	// output hw_ram_udqs_n;
+	// output hw_ram_ldqs_p;
+	// output hw_ram_ldqs_n;
 	
 	
 	output hw_ram_udm;

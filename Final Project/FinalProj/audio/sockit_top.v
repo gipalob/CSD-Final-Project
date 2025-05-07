@@ -28,6 +28,7 @@ module sockit_top (
     inout  AUD_I2C_SDAT,
 
 	output PLL_LOCKED,
+    output audio_clk,
 	
     input reset, //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
     //input  [3:0] KEY,
@@ -44,15 +45,18 @@ module sockit_top (
 // wire [15:0] audio_output;
 // wire [15:0] audio_input;
 
-wire main_clk, audio_clk;
+wire main_clk, aud_clk;
 
 clk_wiz_v3_6 pll (
 	.CLK_IN1 (OSC_100MHz),
 	.CLK_OUT1 (main_clk),   // 50 MHz
-    .CLK_OUT2 (audio_clk),  // 11.2896 MHz
+    .CLK_OUT2 (aud_clk),  // 11.2896 MHz
 	.RESET (reset),
 	.LOCKED (PLL_LOCKED)
 );
+
+assign audio_clk = aud_clk;
+
 
 
 // I2C Protocol - FPGA is Master, Codec is Slave
@@ -67,7 +71,7 @@ i2c_av_config av_config (
 
 // Serial to parallel conversion 
 audio_codec ac (
-    .clk (audio_clk),
+    .clk (aud_clk),
     .reset (reset),
     .sample_end (sample_end),
     .sample_req (sample_req),
