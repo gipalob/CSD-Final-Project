@@ -29,7 +29,8 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	// DDR2 diff. CLK     |	DDR2 Control ->
 	hw_ram_ck, hw_ram_ckn, hw_ram_cke, hw_ram_casn, hw_ram_ldm, hw_ram_odt, hw_ram_rasn, hw_ram_udm, hw_ram_wen,
 	// DDR2 Diff. Ctrl Signals								   |DDR2 Data|DDR2 Addr | Bank Sel |
-	hw_ram_ldqs_n, hw_ram_ldqs_p, hw_ram_udqs_n, hw_ram_udqs_p, hw_ram_dq, hw_ram_ad, hw_ram_ba
+	hw_ram_ldqs_n, hw_ram_ldqs_p, hw_ram_udqs_n, hw_ram_udqs_p, hw_ram_dq, hw_ram_ad, hw_ram_ba,
+	hw_rzq_pin, hw_zio_pin
 	);
     // Top-level Inputs and Outputs - connect directly to FPGA pins via the pin map
 	// CLK in
@@ -50,6 +51,8 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	output hw_ram_rasn, hw_ram_casn, hw_ram_wen, hw_ram_udm, hw_ram_ldm, hw_ram_odt; // DDR2 control signals
 
 	output hw_ram_udqs_p, hw_ram_udqs_n, hw_ram_ldqs_p, hw_ram_ldqs_n; // DDR2 diff. control signals
+	
+	inout hw_rzq_pin, hw_zio_pin;
 
 	output [2:0] hw_ram_ba; // DDR2 bank select signals
 	output [12:0] hw_ram_ad; // DDR2 address signal
@@ -138,13 +141,14 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	assign new_oled_data_pres = (pb_write_strobe && (pb_port_id == 8'h17 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
 	assign playPause          = (pb_write_strobe && (pb_port_id == 8'h18 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //playPause if written to port, else 0
 	
-	wire clk_100MHz, systemCLK, audio_clk;
+	wire pb_clk, OSC_100MHz, oled_clk, clk_100MHz, systemCLK, audio_clk;
 	wire [26:0] address;
 	wire [31:0] data_in;
 	wire [31:0] data_out;
 	wire write_enable;
 	wire read_request;
 	wire read_ack;
+	wire read_data_pres;
 	wire rdy;
 	wire [15:0] audio_in;
 	wire [15:0] audio_out;
@@ -183,8 +187,8 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
         .hw_ram_odt(hw_ram_odt),
         .hw_ram_ad(hw_ram_ad),
         .hw_ram_dq(hw_ram_dq),
-        .hw_rzq_pin(),
-        .hw_zio_pin(),
+        .hw_rzq_pin(hw_rzq_pin),
+        .hw_zio_pin(hw_zio_pin),
         .clkout(systemCLK),  // 37.5 MHz CLK out... copy of sys_clk? idk where this routes
         .sys_clk(systemCLK), //37.5MHz CLK for ram
         .rdy(rdy),
@@ -201,9 +205,13 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.RESET(reset),// IN
 		.LOCKED(PLL_LOCKED2)
 	);    
+	
+	assign pb_clk 		= clk_100MHz;
+	assign OSC_100MHz = clk_100MHz;
+	assign oled_clk   = clk_100MHz;
 
 	sockit_top audioSystem (
-        .OSC_100MHz(clk_100MHz),
+        .OSC_100MHz(OSC_100MHz),
         .reset(reset),
         .AUD_ADCLRCK(AUD_ADCLRCK),
         .AUD_ADCDAT(AUD_ADCDAT),
@@ -216,7 +224,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
         // .KEY(KEY), //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
         // .SW(SW),
         .LED(LED),
-		 .audio_clk(audio_clk),
+		  .audio_clk(audio_clk),
         .sample_end(sample_end),
         .sample_req(sample_req),
         .audio_input(audio_in),
@@ -242,6 +250,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.sample_req(sample_req),
 		
 		.read_ack(read_ack),
+		.dataPresent(read_data_pres),
 		.rdy(rdy),
 		.data_out(data_out),
 		.data_in(data_in),
@@ -294,7 +303,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	//assign oled_reset = reset; // OLED controller expects active high reset, so we just tie it to the same reset as the rest of the system
 	// currently seems to be generating errors about clock and RST input. unsure why 5/4/25
     PmodOLEDCtrl oled_inst(
-        .CLK(clk_100MHz),
+        .CLK(oled_clk),
         .RST(reset),
         .SDIN(SDIN), // Serial Data In - from FPGA to oled
         .SCLK(SCLK), // Serial Clock - from FPGA to oled
@@ -324,14 +333,14 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.interrupt(pb_interrupt),
 		.interrupt_ack(),
 		.reset(pb_reset),
-		.clk(clk_100MHz)
+		.clk(pb_clk)
 	);	
 	
 	assign AUD_MUTE = (curVolumeLevel == 8'h00) ? 1'b0 : 1'b1; //mute is active low- mute if cur volume is 0
 	// PB I/O selection/routing
 	// Handle PicoBlaze Output Port Logic
 	//manage picoblaze I/O ports, frame buffer writing
-	always @(posedge clk_100MHz or posedge pb_reset) begin
+	always @(posedge pb_clk or posedge pb_reset) begin
 		if(pb_reset) begin
 			pb_in_port <= 0;
 			//read_from_uart <= 0;

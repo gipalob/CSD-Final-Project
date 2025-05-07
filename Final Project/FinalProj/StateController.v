@@ -28,7 +28,7 @@ module StateController(
         output reg [15:0] audio_out,
         input [1:0] sample_end,
         input [1:0] sample_req,
-
+        input dataPresent, //indicates data is present in RAM
         output reg read_ack,
         input rdy,
         input [31:0] data_out,
@@ -55,7 +55,6 @@ module StateController(
 
     reg [25:0] write_address = 26'b0; //address to write to in RAM
     reg [25:0] read_address = 26'b0; //address to read from in RAM
-    wire rd_data_pres;
 
     //WIRES FOR AUDIO signals
 
@@ -97,7 +96,7 @@ module StateController(
 
     fifo_generator_v9_3 playback_fifo (
         .rst(reset), // input rst
-        .wr_clk(systemCLK), // input wr_clk - RAM is writing to this FIFO, so systemCLK -> 37.5MHz
+        .wr_clk(ram_clk), // input wr_clk - RAM is writing to this FIFO, so systemCLK -> 37.5MHz
         .rd_clk(AUD_XCK), // input rd_clk - Codec is reading from this FIFO, so AUD_XCK -> 11.296MHz
         .din(play_fifo_din), // input [31 : 0] din
         .wr_en(write_to_play_FIFO), // input wr_en
@@ -302,7 +301,7 @@ module StateController(
     // - Completed when read_done is high
     // - Find stored value inside read_data
     
-    always @(posedge systemCLK) begin
+    always @(posedge ram_clk) begin
         if (write_enable) begin
             address = write_address;
         end else if (read_request) begin
@@ -312,7 +311,7 @@ module StateController(
         end
     end
 	 
-    always @(posedge systemCLK or posedge reset) begin
+    always @(posedge ram_clk or posedge reset) begin
         if (reset) begin
             write_state <= WRITE_IDLE;
             write_enable <= 1'b0;
@@ -345,7 +344,7 @@ module StateController(
 	end
 
     //State machine for READING from RAM
-    always @(posedge systemCLK or posedge reset) begin
+    always @(posedge ram_clk or posedge reset) begin
         if (reset) begin
             read_state <= READ_IDLE;
             read_request <= 1'b0;
@@ -368,7 +367,7 @@ module StateController(
                         end 
                     end
                     READ_WAIT: begin
-                        if (!playback_fifo_full) begin //if play FIFO isn't full
+                        if (!playback_fifo_full && dataPresent) begin //if play FIFO isn't full
                             read_ack <= 1'b1; //set read ack to 1
                             play_fifo_din <= data_out; //set play FIFO din to data out from RAM
                             write_to_play_FIFO <= 1'b1; //set write to play FIFO to 1
