@@ -20,11 +20,11 @@
 //////////////////////////////////////////////////////////////////////////////////
 module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_Master_UCF.ucf
 	// "Normal" I/O Signals
-	SW, LED, BTN, rs232_tx, rs232_rx, CLK, reset,
+	SW, LED, BTN, rs232_tx, rs232_rx, CLK, reset, PLL_LOCKED2,
 	// OLED Signals
 	SDIN, SCLK, DC, RES, VBAT, VDD,
 	// Audio Codec Signals
-	AUD_ADCLRCK, AUD_ADCDAT, AUD_DACLRCK, AUD_DACDAT, AUD_XCK, AUD_BCLK, AUD_I2C_SDAT, AUD_I2C_SCLK, AUD_MUTE, //PLL_LOCKED, // PLL_LOCKED isn't a valid net name in OUR UCF- PLL_LOCKED in sockit_top.ucf is pin AB4, which is LED[4]. We'll provide LED[4] to sockit_top.v
+	AUD_ADCLRCK, AUD_ADCDAT, AUD_DACLRCK, AUD_DACDAT, AUD_XCK, AUD_BCLK, AUD_I2C_SDAT, AUD_I2C_SCLK, AUD_MUTE, PLL_LOCKED,
 	// RAM signals. This is the whopper
 	// DDR2 diff. CLK     |	DDR2 Control ->
 	hw_ram_ck, hw_ram_ckn, hw_ram_cke, hw_ram_casn, hw_ram_ldm, hw_ram_odt, hw_ram_rasn, hw_ram_udm, hw_ram_wen,
@@ -34,7 +34,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
     // Top-level Inputs and Outputs - connect directly to FPGA pins via the pin map
 	// CLK in
 	input			CLK, reset;			// 100 MHz
-
+	output PLL_LOCKED, PLL_LOCKED2;
 	// OLED
 	output SDIN, SCLK, DC, RES, VBAT, VDD; 
 
@@ -131,8 +131,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	wire playPause;      // wire because it is a flag, not a value
 	// char_out won't be wired in top.v - loading of display buffer will be procedural in "PB I/O / selection routing" always block
 	wire new_oled_data_pres;  // aka: dispDone_out
-	reg oled_reset;
-	reg oled_clk; 
+	wire oled_clk; 
 	
 	//Wire Assignments for PB I/O
 	assign stopRecordingPB    = stopRecording ? 8'hFF : 8'h00; //cast the single-bit flag as a byte for PB
@@ -141,74 +140,123 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	assign new_oled_data_pres = (pb_write_strobe && (pb_port_id == 8'h17 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
 	assign playPause          = (pb_write_strobe && (pb_port_id == 8'h18 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //playPause = newVolumeLevel if written to port, else 0
 	
-	wire main_clk, audio_clk, pb_clk, OSC_100MHZ;
-	clk_wiz_v3_6 pll (
-		.CLK_IN1 (CLK),
-		.CLK_OUT1 (main_clk),   // 50 MHz
-		.CLK_OUT2 (audio_clk),  // 11.2896 MHz
-		.CLK_OUT3 (pb_clk),
-		.CLK_OUT4 (OSC_100MHZ),
-		.RESET (reset),
-		.LOCKED (PLL_LOCKED)
+	wire pb_clk, OSC_100MHz, systemCLK;
+	wire [26:0] address;
+	wire [31:0] data_in;
+	wire [31:0] data_out;
+	wire write_enable;
+	wire read_request;
+	wire read_ack;
+	wire rdy;
+	wire [15:0] audio_in;
+	wire [15:0] audio_out;
+	wire [1:0] sample_end;
+	wire [1:0] sample_req;	
+	// // LED wires
+	// wire write_to_leds;
+	// wire led_reset;
+	// assign led_reset = reset; // LED driver expects active high reset, so we just tie it to the same reset as the rest of the system
+	
+
+
+	// Instantiate RAM Interface
+	ram_interface_wrapper ramControl(
+		.address(address),
+        .data_in(data_in),
+        .write_enable(write_enable),
+        .read_request(read_request),
+        .read_ack(read_ack),
+        .data_out(data_out),
+        .reset(reset),
+        .clk(CLK),
+        .hw_ram_rasn(hw_ram_rasn),
+        .hw_ram_casn(hw_ram_casn),
+        .hw_ram_wen(hw_ram_wen),
+        .hw_ram_ba(hw_ram_ba),
+        .hw_ram_udqs_p(hw_ram_udqs_p),
+        .hw_ram_udqs_n(hw_ram_udqs_n),
+        .hw_ram_ldqs_p(hw_ram_ldqs_p),
+        .hw_ram_ldqs_n(hw_ram_ldqs_n),
+        .hw_ram_udm(hw_ram_udm),
+        .hw_ram_ldm(hw_ram_ldm),
+        .hw_ram_ck(hw_ram_ck),
+        .hw_ram_ckn(hw_ram_ckn),
+        .hw_ram_cke(hw_ram_cke),
+        .hw_ram_odt(hw_ram_odt),
+        .hw_ram_ad(hw_ram_ad),
+        .hw_ram_dq(hw_ram_dq),
+        .hw_rzq_pin(),
+        .hw_zio_pin(),
+        .clkout(systemCLK),  // 37.5 MHz CLK out... copy of sys_clk? idk where this routes
+        .sys_clk(systemCLK), //37.5MHz CLK for ram
+        .rdy(rdy),
+        .rd_data_pres(rd_data_pres),
+        .max_ram_address(),
+        .ledRAM()
 	);
-	assign AUD_XCK = audio_clk;
-	
-	
-	
-	// LED wires
-	wire write_to_leds;
-	wire led_reset;
-	assign led_reset = reset; // LED driver expects active high reset, so we just tie it to the same reset as the rest of the system
-	
+
+	clk_wiz_100 ram_to_100 (
+		.CLK_IN1(systemCLK),      // IN - 37.5MHz
+		// Clock out ports
+		.CLK_OUT1(pb_clk),     // OUT - 100 MHz
+		.CLK_OUT2(OSC_100MHz),     // OUT - 100 MHz
+		.CLK_OUT3(oled_clk),     // OUT - 100 MHz
+		// Status and control signals
+		.RESET(reset),// IN
+		.LOCKED(PLL_LOCKED2)
+	);      // OUT
+
+	sockit_top audioSystem (
+        .OSC_100MHz(OSC_100MHz),
+        .reset(reset),
+        .AUD_ADCLRCK(AUD_ADCLRCK),
+        .AUD_ADCDAT(AUD_ADCDAT),
+        .AUD_DACLRCK(AUD_DACLRCK),
+        .AUD_DACDAT(AUD_DACDAT),
+        .AUD_BCLK(AUD_BCLK),
+        .AUD_I2C_SCLK(AUD_I2C_SCLK),
+        .AUD_I2C_SDAT(AUD_I2C_SDAT),
+        .PLL_LOCKED(PLL_LOCKED),
+        // .KEY(KEY), //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
+        // .SW(SW),
+        .LED(LED),
+        .sample_end(sample_end),
+        .sample_req(sample_req),
+        .audio_input(audio_in),
+        .audio_output(audio_out),
+        .binAudioLevel(binVolumeLevel) 
+    );
+
+
 
     //inst ram + audio state machine, provide top level I/O
 	StateController ramAudioStateMachine (
 		// GPIO
-		.clk(CLK),
-		.audio_clk(audio_clk),
-		.main_clk(main_clk),
-		.OSC_100MHZ(OSC_100MHZ),
-		.pb_clk(pb_clk),
+		.ram_clk(systemCLK),
+		.OSC_100MHz(OSC_100MHz),
+		.aud_clk(AUD_XCK),
 		.reset(reset),
-		//sockit_top I/O
-		.AUD_ADCLRCK(AUD_ADCLRCK),
-		.AUD_ADCDAT(AUD_ADCDAT),
-		.AUD_DACLRCK(AUD_DACLRCK),
-		.AUD_DACDAT(AUD_DACDAT),
-		.AUD_BCLK(AUD_BCLK),
-		.AUD_I2C_SDAT(AUD_I2C_SDAT),
-		.AUD_I2C_SCLK(AUD_I2C_SCLK),
-		// no aud mute passed- we're controlling that here
+
+		.audio_in(audio_in),
+		.audio_out(audio_out),
+		.sample_end(sample_end),
+		.sample_req(sample_req),
 		
+		.read_ack(read_ack),
+		.rdy(rdy),
+		.data_out(data_out),
+		.data_in(data_in),
+		.address(address),
+		.write_enable(write_enable),
+		.read_request(read_request),
 		//I/O signals to/from PicoBlaze
-		.binAudioLevel(binVolumeLevel),
 		.numAudioFiles(numAudioFiles), // 8-bit number of audio files in memory 											- out from SC
 		.PBcreateAudioFile(newAudioFile), // 1-bit flag to indicate that the user has pressed the create audio file button  - in to SC
 		.PBdeleteAllFiles(delAllFiles), // 1-bit flag to indicate that the user has pressed the delete all files button     - in to SC
 		.PBplayPause(playPause), // 1-bit flag to indicate that the user has pressed the play/pause button                  - in to SC
 		.PBidxToPlay(playAudioFile), // 8-bit index of the audio file to play												- in to SC
 		.PBidxToDelete(delAudioFile), // 8-bit index of the audio file to delete											- in to SC						
-		.PBstopRecording(stopRecording), // 8-bit flag to indicate that the user has pressed the stop recording button      - in to SC
-
-		// Outputs
-		.hw_ram_ck(hw_ram_ck), 
-		.hw_ram_ckn(hw_ram_ckn), 
-		.hw_ram_cke(hw_ram_cke), 
-		.hw_ram_rasn(hw_ram_rasn), 
-		.hw_ram_casn(hw_ram_casn),
-		.hw_ram_wen(hw_ram_wen),  
-		.hw_ram_udm(hw_ram_udm), 
-		.hw_ram_ldm(hw_ram_ldm), 
-		.hw_ram_odt(hw_ram_odt), 
-		.hw_ram_udqs_p(hw_ram_udqs_p), 
-		.hw_ram_udqs_n(hw_ram_udqs_n), 
-		.hw_ram_ldqs_p(hw_ram_ldqs_p), 
-		.hw_ram_ldqs_n(hw_ram_ldqs_n),  
-		.hw_ram_ba(hw_ram_ba),
-		.hw_ram_ad(hw_ram_ad), 
-		.hw_ram_dq(hw_ram_dq),
-		.hw_rzq_pin(), // ??
-		.hw_zio_pin() // ??
+		.PBstopRecording(stopRecording) // 8-bit flag to indicate that the user has pressed the stop recording button      - in to SC
 	);
 
 
@@ -248,7 +296,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	// currently seems to be generating errors about clock and RST input. unsure why 5/4/25
     PmodOLEDCtrl oled_inst(
         .CLK(pb_clk),
-        .RST(oled_reset),
+        .RST(reset),
         .SDIN(SDIN), // Serial Data In - from FPGA to oled
         .SCLK(SCLK), // Serial Clock - from FPGA to oled
         .DC(DC), // Data/Command select- 0 = Command, 1 = Data
@@ -288,12 +336,10 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 			pb_in_port <= 0;
 			//read_from_uart <= 0;
 			new_oled_data <= 512'b0;
-			oled_reset <= 1'b1;
 			curVolumeLevel <= 8'h08; // "50%" volume at start
 			binVolumeLevel <= 7'b1111001; //0db start vol
 			AUD_MUTE <= 1'b1; // unmute audio codec
 		end else begin
-			oled_reset <= 1'b0; // Deassert OLED reset
 			// Set pb input port to appropriate value
 			case(pb_port_id)
 				//POPULATE OUTPUTS FROM PICOBLAZE

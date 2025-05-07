@@ -15,8 +15,6 @@
 
 module sockit_top (
 	input  OSC_100MHz,
-    input  main_clk,
-    input audio_clk,
 
     inout  AUD_ADCLRCK,
     input  AUD_ADCDAT,
@@ -45,6 +43,16 @@ module sockit_top (
 
 // wire [15:0] audio_output;
 // wire [15:0] audio_input;
+
+wire main_clk, audio_clk;
+
+clk_wiz_v3_6 pll (
+	.CLK_IN1 (OSC_100MHz),
+	.CLK_OUT1 (main_clk),   // 50 MHz
+    .CLK_OUT2 (audio_clk),  // 11.2896 MHz
+	.RESET (reset),
+	.LOCKED (PLL_LOCKED)
+);
 
 
 // I2C Protocol - FPGA is Master, Codec is Slave

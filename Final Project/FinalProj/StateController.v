@@ -19,53 +19,32 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 module StateController(
-        input clk, //100mhz for RAM
-        input audio_clk, //11.2896mhz for audio codec
-        input main_clk, //50mhz for audio codec
-        input OSC_100MHZ, //100mhz for codec
-        input pb_clk, //picoblaze clock
+        input ram_clk, //37.5MHZ ram CLK
+        input OSC_100MHz, //100mhz
+        input aud_clk, //11.2896mhz for codec
         input reset,
+
+        input [15:0] audio_in,
+        output reg [15:0] audio_out,
+        input [1:0] sample_end,
+        input [1:0] sample_req,
+
+        input read_ack,
+        input rdy,
+        input [31:0] data_out,
+        output reg [31:0] data_in,
+        output reg [25:0] address, //address to read/write to in RAM
+        output reg write_enable,
+        output reg read_request,
+
         //I/O to/from picoblaze through top.v:
-        input [6:0] binAudioLevel, //7-bit audio level from top.v - an input to the audio codec to be loaded into codec's regs
         input PBcreateAudioFile,
         input PBdeleteAllFiles,
         input PBplayPause,
         input [7:0] PBidxToPlay,
         input [7:0] PBidxToDelete,
         output reg PBstopRecording,
-        output reg [3:0] numAudioFiles,
-        //input [3:0] KEY, //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
-        //input [3:0] SW,  // SW used for CTRL to audio_effects, not used - except for the testing here? is that the best way?
-        output [3:0] LED,
-        inout AUD_ADCLRCK,
-        input AUD_ADCDAT,
-        inout AUD_DACLRCK,
-        output AUD_DACDAT,
-        inout AUD_BCLK,
-        output AUD_I2C_SCLK,
-        inout AUD_I2C_SDAT,
-        //no aud_mute, going to be controlled in top.v
-        // DDR2 diff clk
-        output hw_ram_ck, 
-        output hw_ram_ckn, 
-        output hw_ram_cke, 	
-        // DDR2 control signals
-        output hw_ram_rasn, 
-        output hw_ram_casn, 
-        output hw_ram_wen, 
-        output hw_ram_udm, 
-        output hw_ram_ldm, 
-        output hw_ram_odt,
-        // DDR2 diff. control signals
-        output hw_ram_udqs_p, 
-        output hw_ram_udqs_n, 
-        output hw_ram_ldqs_p, 
-        output hw_ram_ldqs_n,
-        output [2:0] hw_ram_ba, // DDR2 bank select signals
-        output [12:0] hw_ram_ad, // DDR2 address signal
-        inout [15:0] hw_ram_dq, // DDR2 data signal
-        inout hw_rzq_pin, // ??
-        inout hw_zio_pin  // ??
+        output reg [3:0] numAudioFiles
     );   
     //From 'Final project considerations'
         // o	Perform message playback (readout digital audio stored) and supply to the audio codec.
@@ -74,82 +53,15 @@ module StateController(
         // o	The controlling states within RAM should be enough to act on user input that goes picoblaze first, then top module followed by RAM again. 
         // o	An ideal RAM FSM should have read/write capability with corresponding set/reset address.  
 
-    reg [25:0] address = 26'b0;
     reg [25:0] write_address = 26'b0; //address to write to in RAM
     reg [25:0] read_address = 26'b0; //address to read from in RAM
-    reg [31:0] data_in;
-    wire [31:0] data_out;
-    reg write_enable, read_request, read_ack;
     wire rd_data_pres;
-    wire rdy;
-    wire systemCLK;
 
     //WIRES FOR AUDIO signals
-    wire [15:0] audio_in;
-    reg [15:0] audio_out;
-    wire [1:0] sample_end;
-    wire [1:0] sample_req;
 
-    // Instantiate RAM Interface
-	ram_interface_wrapper ramControl(
-		.address(address),
-        .data_in(data_in),
-        .write_enable(write_enable),
-        .read_request(read_request),
-        .read_ack(read_ack),
-        .data_out(data_out),
-        .reset(reset),
-        .clk(clk),
-        .hw_ram_rasn(hw_ram_rasn),
-        .hw_ram_casn(hw_ram_casn),
-        .hw_ram_wen(hw_ram_wen),
-        .hw_ram_ba(hw_ram_ba),
-        .hw_ram_udqs_p(hw_ram_udqs_p),
-        .hw_ram_udqs_n(hw_ram_udqs_n),
-        .hw_ram_ldqs_p(hw_ram_ldqs_p),
-        .hw_ram_ldqs_n(hw_ram_ldqs_n),
-        .hw_ram_udm(hw_ram_udm),
-        .hw_ram_ldm(hw_ram_ldm),
-        .hw_ram_ck(hw_ram_ck),
-        .hw_ram_ckn(hw_ram_ckn),
-        .hw_ram_cke(hw_ram_cke),
-        .hw_ram_odt(hw_ram_odt),
-        .hw_ram_ad(hw_ram_ad),
-        .hw_ram_dq(hw_ram_dq),
-        .hw_rzq_pin(),
-        .hw_zio_pin(),
-        .clkout(systemCLK),  // 37.5 MHz CLK out... copy of sys_clk? idk where this routes
-        .sys_clk(systemCLK), //37.5MHz CLK for ram
-        .rdy(rdy),
-        .rd_data_pres(rd_data_pres),
-        .max_ram_address(),
-        .ledRAM()
-	);
 
 
     // Instantiate Audio Codec System
-    sockit_top audioSystem (
-        .OSC_100MHz(OSC_100MHz),
-        .main_clk(main_clk),
-        .audio_clk(audio_clk),
-        .reset(reset),
-        .AUD_ADCLRCK(AUD_ADCLRCK),
-        .AUD_ADCDAT(AUD_ADCDAT),
-        .AUD_DACLRCK(AUD_DACLRCK),
-        .AUD_DACDAT(AUD_DACDAT),
-        .AUD_BCLK(AUD_BCLK),
-        .AUD_I2C_SCLK(AUD_I2C_SCLK),
-        .AUD_I2C_SDAT(AUD_I2C_SDAT),
-        .PLL_LOCKED(PLL_LOCKED),
-        // .KEY(KEY), //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
-        // .SW(SW),
-        .LED(LED),
-        .sample_end(sample_end),
-        .sample_req(sample_req),
-        .audio_input(audio_in),
-        .audio_output(audio_out),
-        .binAudioLevel(binAudioLevel) 
-    );
 
 
     // Control / data for managing FIFO interfaces btwn memory and audio codec
@@ -173,8 +85,8 @@ module StateController(
     //   32-bit data width, 512 bit depth
     fifo_generator_v9_3 record_fifo (
         .rst(reset), // input rst
-        .wr_clk(AUD_XCK),   // input wr_clk - Codec is writing to this FIFO, so AUD_XCK -> 11.296MHz
-        .rd_clk(systemCLK), // input rd_clk - RAM is reading from this FIFO, so systemCLK -> 37.5MHz
+        .wr_clk(aud_clk),   // input wr_clk - Codec is writing to this FIFO, so AUD_XCK -> 11.296MHz
+        .rd_clk(ram_clk), // input rd_clk - RAM is reading from this FIFO, so systemCLK -> 37.5MHz
         .din(rec_fifo_din), // input [31 : 0] din
         .wr_en(write_to_rec_FIFO), // input wr_en
         .rd_en(read_from_rec_FIFO), // input rd_en
@@ -246,7 +158,7 @@ module StateController(
 
     // the picoblaze will only TEMPORARILY output the flags- we need to have them be registers here to hold the state of the system
     //     we also need to manage our table of currently recorded files here
-    always @(posedge pb_clk or posedge reset) begin
+    always @(posedge OSC_100MHz or posedge reset) begin
         if (reset) begin
             io_state     <= IO_IDLE;
             updWrAddr    <= 1'b0;
