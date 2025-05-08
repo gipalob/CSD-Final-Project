@@ -101,7 +101,6 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	wire [3:0] numAudioFiles; // 4-bit reg from state machine, we can store 14 files in memory
 	reg [7:0] curVolumeLevel; // current volume, translated to 0-15 8 bit for inp to picoblaze
 	reg [6:0] binVolumeLevel; // binary current volume for inp to audio codec. - 7 bits
-	wire [7:0] stopRecordingPB; // 1-byte stop recording flag for PB
 	wire stopRecording;         // single bit output coming from state machine
 
 	// OUTPUT BEHAVIOR:
@@ -126,20 +125,16 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
     // char_out:          ASCII character to add to framebuff in hex
 
     // dispDone_out:      Flag to indicate entire display has been written to char_out (0x00, 0xFF), held for 6 cycles
-	wire newAudioFile;   // wire because it is a flag, not a value
+	reg newAudioFile;   // wire because it is a flag, not a value
 	reg [7:0] delAudioFile;   
 	reg [7:0] playAudioFile;  
-	wire delAllFiles;    // wire because it is a flag, not a value
-	wire playPause;      // wire because it is a flag, not a value
+	reg delAllFiles;    // wire because it is a flag, not a value
+	reg playPause;      // wire because it is a flag, not a value
 	// char_out won't be wired in top.v - loading of display buffer will be procedural in "PB I/O / selection routing" always block
 	wire new_oled_data_pres;  // aka: dispDone_out
 	
 	//Wire Assignments for PB I/O
-	assign stopRecordingPB    = stopRecording ? 8'hFF : 8'h00; //cast the single-bit flag as a byte for PB
-	assign newAudioFile       = (pb_write_strobe && (pb_port_id == 8'h12 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //newAudioFile if written to port, else 0 
-	assign delAllFiles        = (pb_write_strobe && (pb_port_id == 8'h15 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //delAllFiles if written to port, else 0
 	assign new_oled_data_pres = (pb_write_strobe && (pb_port_id == 8'h17 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
-	assign playPause          = (pb_write_strobe && (pb_port_id == 8'h18 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //playPause if written to port, else 0
 	
 	wire pb_clk, OSC_100MHz, oled_clk, clk_100MHz, systemCLK, audio_clk;
 	wire [26:0] address;
@@ -302,9 +297,11 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	
 	//assign oled_reset = reset; // OLED controller expects active high reset, so we just tie it to the same reset as the rest of the system
 	// currently seems to be generating errors about clock and RST input. unsure why 5/4/25
+	wire oled_reset;
+	assign oled_reset = reset;
     PmodOLEDCtrl oled_inst(
         .CLK(oled_clk),
-        .RST(reset),
+        .RST(oled_reset),
         .SDIN(SDIN), // Serial Data In - from FPGA to oled
         .SCLK(SCLK), // Serial Clock - from FPGA to oled
         .DC(DC), // Data/Command select- 0 = Command, 1 = Data
@@ -351,12 +348,14 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 			// Set pb input port to appropriate value
 			case(pb_port_id)
 				//POPULATE OUTPUTS FROM PICOBLAZE
+				8'h12: newAudioFile <= (pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //newAudioFile if written to port, else 0
 				// 8'h12 is newAudioFile, assigned above
 				8'h13: delAudioFile <= pb_out_port;
 				8'h14: playAudioFile <= pb_out_port;
-				// 8'h15 is delAllFiles, assigned above
+				8'h15: delAllFiles <=  (pb_out_port == 8'hFF)? 1'b1 : 1'b0;
 				// 8'h16 is OLED data
 				// 8'h17 is picoblaze flag for framebuff outp done
+				8'h18: playPause <= (pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //playPause if written to port, else 0
 
 				//INPUTS TO PICOBLAZE
 				8'h00: pb_in_port <= SW;
@@ -365,7 +364,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 				// 8'h05: pb_in_port <= {7'b0000000,uart_buffer_full};
 				8'h06: pb_in_port <= {4'b0000, numAudioFiles};
 				8'h07: pb_in_port <= curVolumeLevel;
-				8'h08: pb_in_port <= stopRecordingPB;
+				8'h08: pb_in_port <= stopRecording ? 8'hFF : 8'h00;
 				8'h09: pb_in_port <= {4'b0000, BTN};
 				default: pb_in_port <= 8'h00;
 			endcase

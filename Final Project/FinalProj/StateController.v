@@ -163,6 +163,7 @@ module StateController(
             updWrAddr    <= 1'b0;
             updRdAddr    <= 1'b0;
             playback     <= 1'b0;
+            PBstopRecording <= 1'b0;
         end else begin
             io_state <= next_io_state;
         end
@@ -179,6 +180,7 @@ module StateController(
         // ---------------------------------------------------------
         IO_START_REC : begin
             if (numAudioFiles < 15) begin
+                PBstopRecording <= 1'b0; //clear stop recording flag
                 active_file_idx                  <= numAudioFiles;   //active file is top of the stack
                 audioFiles[numAudioFiles][51:26] <= next_start_addr; //set start addr in table to next start addr
                 start_address                    <= next_start_addr; //set start addr for MEM to next start addr
@@ -201,6 +203,7 @@ module StateController(
                 next_io_state                     <= IO_REC_DONE;          //next state
             end 
             else if (PBcreateAudioFile) begin //picoblaze wants to stop recording when it raises create during record
+                PBstopRecording                     <= 1'b1; //flag to picoblaze to stop recording
                 audioFiles[active_file_idx][25:0] <= write_address;       //set end address in table
                 numAudioFiles                     <= numAudioFiles + 1'b1;//increment number of audio files
                 next_io_state                     <= IO_REC_DONE;          //next state

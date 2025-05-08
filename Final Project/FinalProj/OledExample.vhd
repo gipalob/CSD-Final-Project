@@ -126,7 +126,7 @@ begin
 	for row in 0 to 3 loop
 		for col in 0 to 15 loop
 			tmp(row,col) :=
-				v((row*16+(15-col)+1)*8-1 downto (row*16+(15-col))*8);
+				v((row*16+col+1)*8-1 downto (row*16+col)*8);
 		end loop;
 	end loop;
 	

@@ -204,14 +204,15 @@ CONSTANT ascii_DEL        , 7F    ; ascii code
 ;       Old documentation says it is 1024. This is now incorrect.
 ;================================================================
 cold_start: ; no display out from PicoBlaze yet- hard-coded intro screen says "press any BTN to continue"
-    LOAD s0, FF       ; for posterity cause we do it everywhere else, indeterminate current display
-    STORE s0, 00
-    LOAD s1, 0F       ; mask to check if any button was pressed (00001111)
+    INPUT sB, buttons ; pre-load s0 with button input
 wait_buttons_cold:
-    INPUT s0, buttons           ; read buttons
-    TEST s0, s1                 ; check if any button pressed
-    JUMP Z, wait_buttons_cold   ; if not, keep waiting
-    JUMP home_screen_load       ; if a button was pressed, go to home screen
+    LOAD s0, 00 ; set s0 to 0 - this will be used to check if any buttons are pressed
+    ADD s0, sB ; set s0 to old button input from last loop
+    INPUT sB, buttons
+
+    COMPARE s0, sB ; check if button state has changed
+    JUMP Z, wait_buttons_cold ; if it hasn't, loop back to wait_buttons_loop
+    JUMP home_screen_load
 
 ; Function to convert a binary number to a two-digit ASCII string
 ; highest tolerable input is 15 (0x0F)
@@ -224,7 +225,7 @@ conv_ascii:
     ; Copy s0 to s3 to work on it
     LOAD s3, s0
 
-    COMPARE s3, 10
+    COMPARE s3, 0A
     JUMP C, less_than_10
 
     ; Input is 10-15
@@ -249,18 +250,22 @@ less_than_10:
     RETURN
 
 
-; delay loop for holding an output flag high- 
-; INPUTS:
-    ; s1: num * 2 clock cycles to delay for
-    ; s9: output port to flag
-    ; sA: value to output
-flag_output: ;NOP for {s1} * 2 clock cycles to allow controller to grab flag
-    LOAD s0, 00
-    OUTPUT sA, (s9) ; signal that display is done
-delay_loop:
+; delay loop for waiting after a button is pressed- otherwise PB too fast (or, user too slow). Delays for about .3s after input.
+delay_inp:
+    LOAD s0, 64         ; outer loop count - 100 in hex
+delay_outer:
+    LOAD s1, 64         ; middle loop count - 100 in hex
+delay_middle:
+    LOAD s2, 1E      ; inner loop count - 30 in hex
+delay_inner:
+    LOAD s0, s0
+    LOAD s0, s0
+    SUB s2, 01
+    JUMP NZ, delay_inner
     SUB s1, 01
-    JUMP NZ, delay_loop
-    OUTPUT s0, (s9) ; reset flag
+    JUMP NZ, delay_middle
+    SUB s0, 01
+    JUMP NZ, delay_outer
     RETURN
 
 ;=======================================================================================================
@@ -404,7 +409,8 @@ home_screen:
     LOAD s1, 03             ; hold new display flag for 6 clock cycles
     LOAD s9, dispDone_out   ; set s9 to dispDone_out port
     LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
-    CALL flag_output ; signal that display is done
+    OUTPUT sA, (s9) ; signal that display is done
+    CALL delay_inp
     RETURN
 
 now_playing_disp:
@@ -550,7 +556,8 @@ now_playing_disp:
     LOAD s1, 03             ; hold new display flag for 6 clock cycles
     LOAD s9, dispDone_out   ; set s9 to dispDone_out port
     LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
-    CALL flag_output ; signal that display is done
+    OUTPUT sA, (s9) ; signal that display is done
+    CALL delay_inp
     RETURN
 
 
@@ -696,7 +703,8 @@ del_conf_disp:
     LOAD s1, 03             ; hold new display flag for 6 clock cycles
     LOAD s9, dispDone_out   ; set s9 to dispDone_out port
     LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
-    CALL flag_output ; signal that display is done
+    OUTPUT sA, (s9) ; signal that display is done
+    CALL delay_inp
     RETURN
 
 
@@ -772,7 +780,8 @@ select_menu_bar:
     LOAD s1, 03             ; hold new display flag for 6 clock cycles
     LOAD s9, dispDone_out   ; set s9 to dispDone_out port
     LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
-    CALL flag_output ; signal that display is done
+    OUTPUT sA, (s9) ; signal that display is done
+    CALL delay_inp
     RETURN
 
 
@@ -945,7 +954,6 @@ print_char:
     ; if we're here, finished printing row
     COMPARE s3, 00          ; check if all rows printed
     JUMP NZ, char_loop     ; if not, print another row
-
     RETURN ; otherwise, return
 
 
@@ -1216,7 +1224,8 @@ rs_line_four:
     LOAD s1, 03             ; hold new display flag for 6 clock cycles
     LOAD s9, dispDone_out   ; set s9 to dispDone_out port
     LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
-    CALL flag_output ; signal that display is done
+    OUTPUT sA, (s9) ; signal that display is done
+    CALL delay_inp
     RETURN
 
 
@@ -1363,7 +1372,8 @@ volume_menu:
     LOAD s1, 03             ; hold new display flag for 6 clock cycles
     LOAD s9, dispDone_out   ; set s9 to dispDone_out port
     LOAD sA, FF             ; set sA to 0xFF - hold dispDone_out all HIGH
-    CALL flag_output ; signal that display is done
+    OUTPUT sA, (s9) ; signal that display is done
+    CALL delay_inp
     RETURN
 
 
@@ -1439,7 +1449,6 @@ select_handler: ; handle selection for delete / playback
     JUMP Z, select_del      ; then go to delete screen
     
     ; otherwise, we're in playback - raise output flag to indicate which item to play
-    ; won't use flag_output - we're going to hold playAudioFile_out HIGH until user indicates to go home
     OUTPUT s7, playAudioFile_out ; set playAudioFile_out to current highlight - this is the item to play
     JUMP now_playing ; go to now_playing screen
     
@@ -1453,14 +1462,14 @@ select_del: ; only job is really to jump to delete confirmation screen- we'll al
 del_confirmed: ; current screen is del_conf, BTN3 pressed to indicate delete
     ; in above, select_del, we pre-loaded s9, sA
     LOAD s1, 03                 ; set s1 to 3: 3 * 2 clock cycles to hold flag HIGH
-    CALL flag_output            ; flag output
+    OUTPUT sA, (s9) ; signal that display is done
     JUMP home_screen_load  ; go back to home screen - delete is done
 
 del_conf_all: ; current screen is del_conf, BTN2 pressed to indicate delete all
     LOAD s9, delAllFile_out     ; set s9 to delAllFile_out port
     LOAD sA, FF                 ; delAllFile_out = 0xFF - hold HIGH for 3 * 2 clock cycles
     LOAD s1, 03                 ; set s1 to 3: 3 * 2 clock cycles to hold flag HIGH
-    CALL flag_output            ; flag output
+    OUTPUT sA, (s9) ; signal that display is donet
     JUMP home_screen_load  ; go back to home screen - delete is done
 
 
@@ -1609,11 +1618,18 @@ btn3Pressed:
     JUMP nav_scrollup      ; otherwise (if display is delete (01) or playback (03)), go to menu navigation
 
 
-wait_buttons: ; function that will wait for button presses
+wait_buttons: ; function that will wait for button presses - only cal handler after button is released
     LOAD s1, 00
+    INPUT sB, buttons ; pre-load s0 with button input
     FETCH s2, (s1) ; load current display number into s2
 wait_buttons_loop:
-    INPUT s0, buttons
+    LOAD s0, 00 ; set s0 to 0 - this will be used to check if any buttons are pressed
+    ADD s0, sB ; set s0 to old button input from last loop
+    INPUT sB, buttons
+
+    COMPARE s0, sB ; check if button state has changed
+    JUMP Z, wait_buttons_loop ; if it hasn't, loop back to wait_buttons_loop
+    ; otherwise, we have a button press - check which button was pressed
 
     LOAD s1, 01 ; 0000 0001
     TEST s0, s1
@@ -1648,8 +1664,8 @@ get_nav_regs: ; function to populate registers for navigation, based on currentl
     RETURN
 
 get_gtz: ; load registers if 0 < numAudioFiles_in
-    COMPARE s0, 02             ; check if there are any two items 
-    JUMP C, getone               ; s0 < 2, so only one item
+    COMPARE s0, 01             ; check if there is only 1 item
+    JUMP Z, getone             ; otherwise,
     LOAD s5, 01               ; set L1 to 1
     LOAD s6, 02               ; set L2 to 2
     LOAD s7, 01               ; set highlight to 1
@@ -1670,7 +1686,9 @@ play_control: ; function for playback menu - will call menu_items, select_menu_b
     STORE s0, 00  ; store current display in memory
     INPUT s8, numAudioFiles_in  ; get number of audio files from input port
     CALL menu_items
+    CALL delay_inp
     CALL select_menu_bar
+    CALL delay_inp
     JUMP wait_buttons
 
 now_playing: ; function for now playing screen - will call now_playing, wait for input to indicate playback
@@ -1679,6 +1697,7 @@ now_playing: ; function for now playing screen - will call now_playing, wait for
     STORE s0, 00  ; store current display in memory
     LOAD s9, 00 ; set s9 to 0, will be used to track if we're playing or not for play/pause flag out
     CALL now_playing_disp
+    CALL delay_inp
     JUMP wait_buttons
 
 
@@ -1687,6 +1706,7 @@ record_control: ; function for record menu - will call menu_items, select_menu_b
     LOAD s0, 02 ; indicate what our current screen is 
     STORE s0, 00  ; store current display in memory
     CALL record_screen
+    CALL delay_inp
     JUMP wait_buttons
 
 
@@ -1696,7 +1716,9 @@ del_menu:       ; function for delete menu- will call menu_items, select_menu_ba
     STORE s0, 00  ; store current display in memory
     INPUT s8, numAudioFiles_in  ; get number of audio files from input port
     CALL menu_items
+    CALL delay_inp
     CALL select_menu_bar
+    CALL delay_inp
     JUMP wait_buttons
 
 del_conf: ; function for delete confirmation screen - will call del_conf, wait for input
@@ -1704,6 +1726,7 @@ del_conf: ; function for delete confirmation screen - will call del_conf, wait f
     LOAD s0, 06 ; indicate what our current screen is 
     STORE s0, 00  ; store current display in memory
     CALL del_conf_disp
+    CALL delay_inp
     JUMP wait_buttons
 
 
@@ -1714,6 +1737,7 @@ volume_control: ; function for volume control - will call volume_menu + write to
     INPUT s0, curVolume_in ; get current volume level from input port
     CALL conv_ascii ; populate s1, s2 with two characters indicating current volume level
     CALL volume_menu
+    CALL delay_inp
     JUMP wait_buttons
 
     ; if BTN0 pressed, go home
@@ -1731,6 +1755,7 @@ home_screen_load:    ; function for home screen - will call home_screen, wait fo
     CALL get_nav_regs
 
     CALL home_screen ; print menu screen to display
+    CALL delay_inp
     JUMP wait_buttons
 
 
