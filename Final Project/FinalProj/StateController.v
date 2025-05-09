@@ -28,16 +28,18 @@ module StateController(
         output reg [15:0] audio_out,
         input [1:0] sample_end,
         input [1:0] sample_req,
+        input [25:0] max_address,
         input dataPresent, //indicates data is present in RAM
         output reg read_ack,
         input rdy,
         input [31:0] data_out,
         output reg [31:0] data_in,
-        output reg [25:0] address, //address to read/write to in RAM
+        output [25:0] address_out, //address to read/write to in RAM
         output reg write_enable,
         output reg read_request,
 
         //I/O to/from picoblaze through top.v:
+        output smrecording,
         input PBcreateAudioFile,
         input PBdeleteAllFiles,
         input PBplayPause,
@@ -53,25 +55,12 @@ module StateController(
         // o	The controlling states within RAM should be enough to act on user input that goes picoblaze first, then top module followed by RAM again. 
         // o	An ideal RAM FSM should have read/write capability with corresponding set/reset address.  
 
-    reg [25:0] write_address = 26'b0; //address to write to in RAM
-    reg [25:0] read_address = 26'b0; //address to read from in RAM
-
-    //WIRES FOR AUDIO signals
-
-
-
-    // Instantiate Audio Codec System
-
-
     // Control / data for managing FIFO interfaces btwn memory and audio codec
     reg [15:0] left_ch_dat;
     reg [31:0] rec_fifo_din; // 32-bit word to be written to FIFO - right ch, left ch
-    wire [31:0] rec_fifo_dout;
     wire record_fifo_full, record_fifo_empty;
     reg write_to_rec_FIFO, read_from_rec_FIFO;
 
-
-    reg [31:0] play_fifo_din;
     wire [31:0] play_fifo_dout;
     wire playback_fifo_full, playback_fifo_empty;
     reg write_to_play_FIFO, read_from_play_FIFO;
@@ -84,12 +73,12 @@ module StateController(
     //   32-bit data width, 512 bit depth
     fifo_generator_v9_3 record_fifo (
         .rst(reset), // input rst
-        .wr_clk(aud_clk),   // input wr_clk - Codec is writing to this FIFO, so AUD_XCK -> 11.296MHz
+        .wr_clk(aud_clk),   // input wr_clk - Codec is writing to this FIFO, so aud_clk -> 11.296MHz
         .rd_clk(ram_clk), // input rd_clk - RAM is reading from this FIFO, so systemCLK -> 37.5MHz
         .din(rec_fifo_din), // input [31 : 0] din
         .wr_en(write_to_rec_FIFO), // input wr_en
         .rd_en(read_from_rec_FIFO), // input rd_en
-        .dout(rec_fifo_dout), // output [31 : 0] dout
+        .dout(data_In), // output [31 : 0] dout
         .full(record_fifo_full), // output full
         .empty(record_fifo_empty) // output empty
     );
@@ -97,27 +86,14 @@ module StateController(
     fifo_generator_v9_3 playback_fifo (
         .rst(reset), // input rst
         .wr_clk(ram_clk), // input wr_clk - RAM is writing to this FIFO, so systemCLK -> 37.5MHz
-        .rd_clk(AUD_XCK), // input rd_clk - Codec is reading from this FIFO, so AUD_XCK -> 11.296MHz
-        .din(play_fifo_din), // input [31 : 0] din
+        .rd_clk(aud_clk), // input rd_clk - Codec is reading from this FIFO, so aud_clk -> 11.296MHz
+        .din(data_out), // input [31 : 0] din
         .wr_en(write_to_play_FIFO), // input wr_en
         .rd_en(read_from_play_FIFO), // input rd_en
         .dout(play_fifo_dout), // output [31 : 0] dout
         .full(playback_fifo_full), // output full
         .empty(playback_fifo_empty) // output empty
     );
-	 
-	 
-	 
-
-    // Alius for RAM States
-    localparam  WRITE_IDLE = 1'b0,
-                WRITE_WAIT = 1'b1,
-                READ_IDLE = 1'b0,
-                READ_WAIT = 1'b1;
-    
-    reg write_state = WRITE_IDLE; // write start state
-    reg read_state = READ_IDLE; // read start state
-
     // Below are declarations to maintain start and end addresses of each recording
     //     15 Recordings maximum.
     //     51 bit width per index -> store 26 bit start address, 26 bit end address.
@@ -126,12 +102,12 @@ module StateController(
     //          We have a lot of DRAM- 256MBytes. Realistically, what's the chance that (for this project) we ever run out of memory?
     //          So, we're not going to deal with fragmentation- we're just going to shift indices down on deletion using a helper function
     localparam EMPTY_FILE  = 26'b1; //empty file is all 1s
-	localparam max_address = 26'b1;
     reg [51:0] audioFiles [0:14];
-	integer idx;
+	reg [4:0] idx;
 	 
 	//state params for picoblaze I/O always block
-	localparam IO_IDLE              = 4'b0001;
+	localparam IO_IDLE              = 4'b0000;
+    localparam IO_INIT_REC          = 4'b0001;
     localparam IO_START_REC         = 4'b0010;
     localparam IO_RECORDING         = 4'b0011;
     localparam IO_REC_DONE          = 4'b0100;
@@ -145,106 +121,105 @@ module StateController(
     localparam IO_DELETE_ALL_END    = 4'b1100;
 
     //declarations for picoblaze I/O state machine, incl regs that let it control RAM / Codec FSMs
-    wire recording;
+    //wire recording;
     reg playback;
     reg [3:0]  active_file_idx;
     reg [5:0]  io_state, next_io_state;
     reg [25:0] next_start_addr, start_address, stop_address;
-    reg updWrAddr, updRdAddr;         //signals coming FROM PicoBlaze IO block (directly below) to RAM FSMs
-    reg wrAddrUpdated, rdAddrUpdated; //signals coming FROM RAM FSMs to PicoBlaze IO block, indicating above signals received
-
-    assign recording = (io_state == IO_RECORDING) ? 1'b1 : 1'b0; // flag for mem
-
+    wire recording;
+    assign recording = (io_state == IO_RECORDING) ? 1 : 0; // flag for mem
     // the picoblaze will only TEMPORARILY output the flags- we need to have them be registers here to hold the state of the system
     //     we also need to manage our table of currently recorded files here
-    always @(posedge clk_100MHz or posedge reset) begin
+    reg RAM_stopped; 
+    assign smrecording = recording; //debug led out
+
+    always @(posedge clk_100MHz) begin
+        io_state <= next_io_state;
         if (reset) begin
             io_state     <= IO_IDLE;
-            updWrAddr    <= 1'b0;
-            updRdAddr    <= 1'b0;
-            playback     <= 1'b0;
-            PBstopRecording <= 1'b0;
-        end else begin
-            io_state <= next_io_state;
+            playback     <= 0;
+            PBstopRecording <= 0;
+            start_address <= 0;
+			next_start_addr <= 0;
+			stop_address <= max_address;
+            numAudioFiles <= 0;
         end
 
         case (io_state)
         // ---------------------------------------------------------
         IO_IDLE : begin
-            if      (PBcreateAudioFile)        next_io_state <= IO_START_REC;
-            else if (PBidxToPlay)              next_io_state <= IO_START_PLAY;
-            else if (PBidxToDelete)            next_io_state <= IO_DELETE;
-            else if (PBdeleteAllFiles)         next_io_state <= IO_DELETE_ALL;
+            if (PBcreateAudioFile == 1) begin
+                numAudioFiles <= numAudioFiles + 1;
+                next_io_state <= IO_INIT_REC;
+            end else if (PBidxToPlay != 8'h00) begin
+                active_file_idx <= PBidxToPlay; //active file is the one we want to play
+                next_io_state <= IO_START_PLAY;
+            end else if (PBidxToDelete != 8'h00) begin
+                next_io_state <= IO_DELETE;
+            end else if (PBdeleteAllFiles == 1) begin
+                next_io_state <= IO_DELETE_ALL;
+            end else begin
+                next_io_state <= IO_IDLE; //stay in idle state
+            end
             //delete handled outside states, deleteAll handled outside states
         end
         // ---------------------------------------------------------
+        IO_INIT_REC: begin
+            PBstopRecording <= 0; //clear stop recording flag
+            active_file_idx <= numAudioFiles; //active file is top of the stack
+            start_address <= next_start_addr; //set start addr for MEM to next start addr
+            stop_address <= max_address;
+            next_io_state <= IO_START_REC; //go to start recording state
+        end
         IO_START_REC : begin
-            if (numAudioFiles < 15) begin
-                PBstopRecording <= 1'b0; //clear stop recording flag
-                active_file_idx                  <= numAudioFiles;   //active file is top of the stack
-                audioFiles[numAudioFiles][51:26] <= next_start_addr; //set start addr in table to next start addr
-                start_address                    <= next_start_addr; //set start addr for MEM to next start addr
-                updWrAddr                        <= 1'b1;            //signal to RAM fsm to update its address
-                next_io_state                    <= IO_RECORDING;     //next state
-            end else begin
-                next_io_state   <= IO_IDLE;   // out of slots
-                PBstopRecording   <= 1'b1; // flag to picoblaze to stop recording
-            end
+            active_file_idx                  <= numAudioFiles;   //active file is top of the stack
+            audioFiles[numAudioFiles][51:26] <= next_start_addr; //set start addr in table to next start addr
+            start_address                    <= next_start_addr; //set start addr for MEM to next start addr
+            next_io_state                    <= IO_RECORDING;     //next state
         end
         // ---------------------------------------------------------
         IO_RECORDING : begin
-            if (wrAddrUpdated) begin
-                updWrAddr <= 1'b0; //clear flag - if RAM FSM hasn't grabbed it, we wont start eval either of below conds
-            end
-            else if (max_address < write_address+1) begin //if we're out of space, stop recording
-                PBstopRecording                     <= 1'b1;
-                audioFiles[active_file_idx][25:0] <= write_address;       //set end address in table
-                numAudioFiles                     <= numAudioFiles + 1'b1;//increment number of audio files
-                next_io_state                     <= IO_REC_DONE;          //next state
+            if (RAM_stopped) begin //if we're out of space, stop recording
+                PBstopRecording                     <= 1;
+                next_io_state                       <= IO_REC_DONE;          //next state
             end 
             else if (PBcreateAudioFile) begin //picoblaze wants to stop recording when it raises create during record
-                PBstopRecording                     <= 1'b1; //flag to picoblaze to stop recording
-                audioFiles[active_file_idx][25:0] <= write_address;       //set end address in table
-                numAudioFiles                     <= numAudioFiles + 1'b1;//increment number of audio files
                 next_io_state                     <= IO_REC_DONE;          //next state
-            end 
+            end else begin
+                next_io_state <= IO_RECORDING; //stay in record state
+            end
         end
         // ---------------------------------------------------------
         IO_REC_DONE : begin
-            next_start_addr    <= (write_address+1 > max_address) ? write_address : 26'b0;   // advance free pointer
+            audioFiles[active_file_idx][25:0] <= address; 
+            numAudioFiles                     <= numAudioFiles + 1;
+            next_start_addr    <= (address+1 < max_address) ? address + 1 : 26'b0;   // advance free pointer
             next_io_state      <= IO_IDLE;
         end
         // ---------------------------------------------------------
         IO_START_PLAY : begin
             /* load chosen slot */
-            start_address   <= audioFiles[PBidxToPlay][51:26];
-            stop_address    <= audioFiles[PBidxToPlay][25:0];
-            active_file_idx <= PBidxToPlay;
-            updRdAddr       <= 1'b1;
+            start_address   <= audioFiles[active_file_idx][51:26];
+            stop_address    <= audioFiles[active_file_idx][25:0];
+            playback <= 1;
             next_io_state   <= IO_PLAYING;
-            playback        <= 1'b1; //start playback
         end
         // ---------------------------------------------------------
         IO_PLAYING : begin
-            if (rdAddrUpdated) begin
-                updRdAddr <= 1'b0; //clear flag - if RAM FSM hasn't grabbed it, we wont start eval any of below conds
-            end 
-            else if (PBplayPause) begin
+            if (RAM_stop) begin
+                playback <= 0;
+                next_io_state <= IO_START_PLAY; //loop
+            end else 
+            if (PBplayPause) begin
                 playback      <= ~playback; //toggle playback state
                 next_io_state <= IO_PLAYING; 
             end
-            else if (read_address >= stop_address) begin //if at end of file, stop playback
-                playback        <= 1'b0;       //stop playback
-                start_address   <= audioFiles[active_file_idx][51:26];
-                stop_address    <= audioFiles[active_file_idx][25:0];
-                updRdAddr       <= 1'b1;
-                next_io_state   <= IO_PLAYING; //but, stay in playback state- user might want to play again
-            end 
             else if (PBidxToPlay == 8'hFF) begin //picoblaze signaled go home
-                playback        <= 1'b0;       //stop playback
+                playback        <= 0;       //stop playback
                 next_io_state   <= IO_IDLE;    //go home
             end 
-            else begin
+            else if (playback) begin
+                playback        <= 1; //start playback
                 next_io_state   <= IO_PLAYING; //stay in playing state
             end
         end
@@ -263,7 +238,7 @@ module StateController(
         end
         IO_DELETE_END : begin
             audioFiles[numAudioFiles-1] <= {EMPTY_FILE, 26'b0};
-            numAudioFiles               <= numAudioFiles - 1'b1;
+            numAudioFiles               <= numAudioFiles - 1;
             next_io_state               <= IO_IDLE;
         end
         // ---------------------------------------------------------
@@ -282,7 +257,7 @@ module StateController(
         end
         IO_DELETE_ALL_END : begin
             numAudioFiles    <= 0;
-            next_start_addr  <= 0;
+            next_start_addr  <= 26'b0;
             next_io_state    <= IO_IDLE;
         end
 
@@ -304,102 +279,119 @@ module StateController(
     // - Completed when read_done is high
     // - Find stored value inside read_data
     
+    // Alius for RAM States
+    localparam  RAM_idle        = 4'b0000;
+    localparam  RAM_write_start = 4'b0001;
+    localparam  RAM_write_wait  = 4'b0010;
+    localparam  RAM_write_done  = 4'b0011; 
+    localparam  RAM_read_start  = 4'b0100;
+    localparam  RAM_read_wait   = 4'b0101;
+    localparam  RAM_read_done   = 4'b0110;
+    localparam  RAM_stop        = 4'b0111; // wait  for io manager
+
+    reg RAM_state, RAM_next_state; // RAM state machine state
+    reg [25:0] address;
+    assign address_out = address; // output address to RAM
+
     always @(posedge ram_clk) begin
-        if (write_enable) begin
-            address = write_address;
-        end else if (read_request) begin
-            address = read_address;
-        end else begin
-            address = 26'b0; //default to 0 if not writing or reading
+        RAM_state <= RAM_next_state; // update RAM state
+
+        if (reset) begin
+            RAM_state <= RAM_idle;
+            RAM_next_state <= RAM_idle; // reset to idle state
+            write_enable <= 0;
+            read_request <= 0;
+            read_from_rec_FIFO <= 0;
+            write_to_play_FIFO <= 0;
+            address <= 0;
+            data_in <= 0;
+            RAM_stopped <= 0;
+        end
+        else if (rdy) begin
+            RAM_stopped <= 0;
+            case (RAM_state)
+                RAM_idle: begin
+                    if (recording) begin
+                        address <= start_address;
+                        RAM_next_state <= RAM_write_start; // go to write state
+                    end else if (playback) begin
+                        address <= start_address;
+                        RAM_next_state <= RAM_read_start; // go to read state
+                    end else begin
+                        RAM_next_state <= RAM_idle; // stay in idle state
+                    end
+                end
+    //------------------------------------------------------------------------------------------------------------------------------------------
+                RAM_write_start: begin
+                    read_from_rec_FIFO <= 1; // record FIFO Dout is straight to RAM data_in
+                    RAM_next_state <= RAM_write_wait; // go to write wait state
+                end
+                RAM_write_wait: begin
+                    write_enable <= 1;
+                    read_from_rec_FIFO <= 0;
+                    RAM_next_state <= RAM_write_done; // go to write done state
+                end
+                RAM_write_done: begin
+                    write_enable <= 0;
+                    if (address == stop_address) begin
+                        RAM_next_state <= RAM_stop; // stay in write done state
+                        RAM_stopped <= 1;
+                    end else if (recording) begin
+                        address <= address + 1; // increment address for next write
+                        RAM_next_state <= RAM_write_start; // go back to write start state
+                    end else begin
+                        RAM_next_state <= RAM_idle; // go back to idle state
+                    end
+                end
+    //------------------------------------------------------------------------------------------------------------------------------------------
+                RAM_read_start: begin
+                    read_request <= 1; // set read request to 1
+                    RAM_next_state <= RAM_read_wait; // go to read wait state
+                end
+                RAM_read_wait: begin
+                    read_request <= 0; // clear read request
+                    if (dataPresent) begin
+                        write_to_play_FIFO <= 1; // set write to play FIFO to 1
+                        read_ack <= 1; // set read ack to 1
+                    end else begin
+                        RAM_next_state <= RAM_read_wait;
+                    end
+                end
+                RAM_read_done: begin
+                    read_ack <= 0;
+                    if (address == stop_address) begin 
+                        RAM_next_state <= RAM_stop;
+                        RAM_stopped <= 1;
+                    end else if (playback) begin
+                        address <= address + 1;
+                        RAM_next_state <= RAM_read_start; // go back to read start state
+                    end else begin
+                        RAM_next_state <= RAM_idle; // go back to idle state
+                    end
+                end
+    //------------------------------------------------------------------------------------------------------------------------------------------
+                RAM_stop: begin
+                    RAM_next_state <= RAM_idle; //wait for io manager to figure it out
+                end
+            endcase
         end
     end
-	 
-    always @(posedge ram_clk or posedge reset) begin
-        if (reset) begin
-            write_state <= WRITE_IDLE;
-            write_enable <= 1'b0;
-            data_in <= 32'b0;
-        end else begin
-            if (updWrAddr) begin //if update flag raised, update address, signal we updated
-                write_address <= start_address;
-                wrAddrUpdated <= 1'b1;
-            end else if (rdy) begin //only deal with RAM if it's ready
-                wrAddrUpdated <= 1'b0;
-                write_enable <= 1'b0; //default to not writing
-                read_from_rec_FIFO <= 1'b0; //default to not reading from record FIFO
 
-                case (write_state)
-                    WRITE_IDLE: begin
-                        if (recording && !record_fifo_empty) begin
-                            read_from_rec_FIFO <= 1'b1;
-                            data_in <= rec_fifo_dout; //set memory data in to recording FIFO dout
-                            write_address <= write_address + 1'b1; //increment write address
-                            write_enable <= 1'b1; //set write enable to 1
-                            write_state <= WRITE_WAIT; //go to wait state
-                        end 
-                    end
-                    WRITE_WAIT: begin
-                        write_state <= WRITE_IDLE; //go back to IDLE after waiting
-                    end
-                endcase
-            end
-        end
-	end
-
-    //State machine for READING from RAM
-    always @(posedge ram_clk or posedge reset) begin
-        if (reset) begin
-            read_state <= READ_IDLE;
-            read_request <= 1'b0;
-        end else begin
-            if (updRdAddr) begin
-                read_address <= start_address;
-                rdAddrUpdated <= 1'b1;
-            end else if (rdy) begin //only deal with RAM if it's ready and we're allowed to startRead
-                rdAddrUpdated <= 1'b0;
-                read_request <= 1'b0; //default to not reading
-                write_to_play_FIFO <= 1'b0; //default to not writing to play FIFO
-
-                case (read_state)
-                    READ_IDLE: begin
-                        if (playback && !playback_fifo_full) begin
-                            read_ack <= 1'b0;
-                            read_request <= 1'b1; //set read request to 1
-                            read_address <= read_address + 1'b1; //increment read address
-                            read_state <= READ_WAIT; //go to wait state
-                        end 
-                    end
-                    READ_WAIT: begin
-                        if (!playback_fifo_full && dataPresent) begin //if play FIFO isn't full
-                            read_ack <= 1'b1; //set read ack to 1
-                            play_fifo_din <= data_out; //set play FIFO din to data out from RAM
-                            write_to_play_FIFO <= 1'b1; //set write to play FIFO to 1
-                            read_state <= READ_IDLE; //go back to IDLE   
-                        end
-                        //if FIFO full, continue waiting
-                        //if not read_ack, wait
-                    end
-                endcase
-            end
-        end
-    end
-
-
-    //Control for RECORDING data through the audio codec- must be based on AUD_XCK, the 11.2896MHz CLK the codec operates on
+    //Control for RECORDING data through the audio codec- must be based on aud_clk, the 11.2896MHz CLK the codec operates on
     //        If recording flag active, take data from codec and write to record FIFO for RAM FSM to read and place in mem
-    always @ (posedge AUD_XCK or posedge reset) begin
+    always @ (posedge aud_clk or posedge reset) begin
         if (reset) begin
-            write_to_rec_FIFO <= 1'b0;
+            write_to_rec_FIFO <= 0;
             left_ch_dat <= 16'b0;
         end else begin 
-            write_to_rec_FIFO <= 1'b0; //default to not writing to record FIFO
+            write_to_rec_FIFO <= 0; //default to not writing to record FIFO
             if (recording) begin
                 if (sample_end[1]) begin // if codec is just output left ch
                     left_ch_dat <= audio_in; //set left channel data to audio input
                 end else begin //if codec is outputting right ch
                     if (!record_fifo_full) begin //if record FIFO isn't full
                         rec_fifo_din <= {audio_in, left_ch_dat}; //set ADC word to right channel data + left channel data
-                        write_to_rec_FIFO <= 1'b1; //set write to record FIFO to 1
+                        write_to_rec_FIFO <= 1; //set write to record FIFO to 1
                     end else begin
                         rec_fifo_din <= 32'h89ABCDEF; //if FIFO full, set ADC word something- helps catch errors, if we hear a crazy sound we know its a FIFO issue
                         //in theory not actually writing this data. but whatevs
@@ -412,31 +404,31 @@ module StateController(
 
     reg [31:0] playback_dat;
     reg got_data;
-    // control for OUTPUTTING data through the audio codec- must be based on AUD_XCK, the 11.2896MHz CLK the codec operates on
+    // control for OUTPUTTING data through the audio codec- must be based on aud_clk, the 11.2896MHz CLK the codec operates on
     //        RAM reads, places data in play fifo, this always block reads from play fifo and outputs 
-    always @ (posedge AUD_XCK or posedge reset) begin
+    always @ (posedge aud_clk or posedge reset) begin
         if (reset) begin
-            got_data <= 1'b0;
-            read_from_play_FIFO <= 1'b0;
+            got_data <= 0;
+            read_from_play_FIFO <= 0;
             playback_dat <= 32'b0;
         end else begin 
-            read_from_play_FIFO <= 1'b0;
+            read_from_play_FIFO <= 0;
 
-            if (sample_req[1]) begin //if codec requesting data from left ch
+            if (playback && sample_req[1]) begin //if codec requesting data from left ch
                 if (!got_data) begin
                     if (!playback_fifo_empty) begin
-                        read_from_play_FIFO <= 1'b1;    //set read from play FIFO to 1
+                        read_from_play_FIFO <= 1;    //set read from play FIFO to 1
                         playback_dat <= play_fifo_dout; //get data from play FIFO
-                        got_data <= 1'b1;               //set got data to 1
+                        got_data <= 1;               //set got data to 1
                     end else begin
                         playback_dat <= 32'b0; //if FIFO empty, set playback data to 0
-                        got_data <= 1'b0; //set got data to 0
+                        got_data <= 0; //set got data to 0
                     end
                     audio_out <= playback_dat[15:0]; //set audio output to left channel data
                 end
             end else begin           //if codec isn't requesting left, it wants right
                 audio_out <= playback_dat[31:16]; //set audio output to right channel data
-                got_data <= 1'b0; //set got data to 0 -> this word is done
+                got_data <= 0; //set got data to 0 -> this word is done
             end
         end
     end

@@ -125,17 +125,17 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
     // char_out:          ASCII character to add to framebuff in hex
 
     // dispDone_out:      Flag to indicate entire display has been written to char_out (0x00, 0xFF), held for 6 cycles
-	reg newAudioFile;   // wire because it is a flag, not a value
-	reg [7:0] delAudioFile;   
-	reg [7:0] playAudioFile;  
-	reg delAllFiles;    // wire because it is a flag, not a value
-	reg playPause;      // wire because it is a flag, not a value
+	wire newAudioFile;   // wire because it is a flag, not a value
+	wire [7:0] delAudioFile;   
+	wire [7:0] playAudioFile;  
+	wire delAllFiles;    // wire because it is a flag, not a value
+	wire playPause;      // wire because it is a flag, not a value
 	// char_out won't be wired in top.v - loading of display buffer will be procedural in "PB I/O / selection routing" always block
 	wire new_oled_data_pres;  // aka: dispDone_out
 	
 	//Wire Assignments for PB I/O
 	assign new_oled_data_pres = (pb_write_strobe && (pb_port_id == 8'h17 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
-	
+
 	wire pb_clk, OSC_100MHz, oled_clk, clk_100MHz, systemCLK, audio_clk;
 	wire [26:0] address;
 	wire [31:0] data_in;
@@ -155,10 +155,10 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	// assign led_reset = reset; // LED driver expects active high reset, so we just tie it to the same reset as the rest of the system
 	
 
-
+	wire [25:0] max_ram_address;
 	// Instantiate RAM Interface
 	ram_interface_wrapper ramControl(
-		.address(address),
+			.address(address),
         .data_in(data_in),
         .write_enable(write_enable),
         .read_request(read_request),
@@ -187,9 +187,9 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
         .clkout(systemCLK),  // 37.5 MHz CLK out... copy of sys_clk? idk where this routes
         .sys_clk(systemCLK), //37.5MHz CLK for ram
         .rdy(rdy),
-        .rd_data_pres(rd_data_pres),
-        .max_ram_address(),
-        .ledRAM()
+        .rd_data_pres(read_data_pres),
+        .max_ram_address(max_ram_address),
+        .ledRAM(LED[4])
 	);
 
 	clk_wiz_100 ram_to_100 (
@@ -198,7 +198,8 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.CLK_OUT1(clk_100MHz),		// OUT - 100MHz
 		// Status and control signals
 		.RESET(reset),// IN
-		.LOCKED(PLL_LOCKED2)
+		.LOCKED(PLL_LOCKED2),
+		.CLK_VALID(LED[5])         // LED[5] indicates 37.5MHz->100MHz conversion is valid
 	);    
 	
 	assign pb_clk 		= clk_100MHz;
@@ -218,8 +219,8 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
         .PLL_LOCKED(PLL_LOCKED),
         // .KEY(KEY), //sockit_top only uses KEY[0] as reset- buttons are reserved for picoblaze, SW[0] is reset in top.v
         // .SW(SW),
-        .LED(LED),
-		  .audio_clk(audio_clk),
+        .LED(LED[3:0]),
+		.audio_clk(audio_clk),
         .sample_end(sample_end),
         .sample_req(sample_req),
         .audio_input(audio_in),
@@ -230,7 +231,8 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	assign AUD_XCK = audio_clk;
 
 
-
+	wire smrecording;
+	// assign LED[4] = smrecording; 
     //inst ram + audio state machine, provide top level I/O
 	StateController ramAudioStateMachine (
 		// GPIO
@@ -243,16 +245,19 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.audio_out(audio_out),
 		.sample_end(sample_end),
 		.sample_req(sample_req),
+
+		.max_address(max_ram_address), // 26-bit address for RAM
 		
 		.read_ack(read_ack),
 		.dataPresent(read_data_pres),
 		.rdy(rdy),
 		.data_out(data_out),
 		.data_in(data_in),
-		.address(address),
+		.address_out(address),
 		.write_enable(write_enable),
 		.read_request(read_request),
 		//I/O signals to/from PicoBlaze
+		.smrecording(smrecording),
 		.numAudioFiles(numAudioFiles), // 8-bit number of audio files in memory 											- out from SC
 		.PBcreateAudioFile(newAudioFile), // 1-bit flag to indicate that the user has pressed the create audio file button  - in to SC
 		.PBdeleteAllFiles(delAllFiles), // 1-bit flag to indicate that the user has pressed the delete all files button     - in to SC
@@ -332,8 +337,13 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.reset(pb_reset),
 		.clk(pb_clk)
 	);	
-	
+
 	assign AUD_MUTE = (curVolumeLevel == 8'h00) ? 1'b0 : 1'b1; //mute is active low- mute if cur volume is 0
+	assign newAudioFile = (pb_port_id == 8'h12 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //newAudioFile if written to port, else 0
+	assign delAudioFile = (pb_port_id == 8'h13) ? pb_out_port : 8'h00; //delAudioFile if written to port, else 0
+	assign playAudioFile = (pb_port_id == 8'h14) ? pb_out_port : 8'h00; //playAudioFile if written to port, else 0
+	assign delAllFiles = (pb_port_id == 8'h15 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //delAllFiles if written to port, else 0
+	assign playPause = (pb_port_id == 8'h18 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //playPause if written to port, else 0
 	// PB I/O selection/routing
 	// Handle PicoBlaze Output Port Logic
 	//manage picoblaze I/O ports, frame buffer writing
@@ -348,14 +358,13 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 			// Set pb input port to appropriate value
 			case(pb_port_id)
 				//POPULATE OUTPUTS FROM PICOBLAZE
-				8'h12: newAudioFile <= (pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //newAudioFile if written to port, else 0
-				// 8'h12 is newAudioFile, assigned above
-				8'h13: delAudioFile <= pb_out_port;
-				8'h14: playAudioFile <= pb_out_port;
-				8'h15: delAllFiles <=  (pb_out_port == 8'hFF)? 1'b1 : 1'b0;
+				// 8'h12 is newAudioFile flag
+				// 8'h13 is delAudioFile  - index of file to delete
+				// 8'h14 is playAudioFile - index of file to play
+				// 8'h15 is delAllFiles flag
 				// 8'h16 is OLED data
 				// 8'h17 is picoblaze flag for framebuff outp done
-				8'h18: playPause <= (pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //playPause if written to port, else 0
+				// 8'h18 is picoblaze playPause flag
 
 				//INPUTS TO PICOBLAZE
 				8'h00: pb_in_port <= SW;

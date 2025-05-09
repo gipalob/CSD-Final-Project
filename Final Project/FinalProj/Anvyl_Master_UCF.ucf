@@ -389,7 +389,7 @@
 ## DDR2 - active stuff copied from RAM_Reference_Pins.ucf, original commented below
 
 # Memory Controller Timing/Perf Constraints 
-	CONFIG MCB_PERFORMANCE = STANDARD;
+	#CONFIG MCB_PERFORMANCE = STANDARD;
 
 # DDR2 Differential CLK
 	NET "hw_ram_ck"		LOC = "F2" | IOSTANDARD = DIFF_SSTL2_II;
@@ -513,7 +513,3 @@
 	
 	#NET "DDR_RAS			LOC=N4	|	IOSTANDARD=LVCMOS18;			#Bank = 3, pin name = IO_L43P_GCLK23_M3RASN_3,				Sch name = DDR-RAS		#ROW ADDRESS STROBE INPUT
 	#NET	"DDR_CAS			LOC=P3	|	IOSTANDARD=LVCMOS18;			#Bank = 3, pin name = IO_L43N_GCLK22_IRDY2_M3CASN_3,	Sch name = DDR-CAS		#COLUMN ADDRESS STROBE INPUT
-
-PIN "ramControl/u_memory_interface/memc3_infrastructure_inst/U_BUFG_CLK0.O" CLOCK_DEDICATED_ROUTE = FALSE; 
-PIN "ram_to_100/clkout1_buf.O" CLOCK_DEDICATED_ROUTE = FALSE;
-	

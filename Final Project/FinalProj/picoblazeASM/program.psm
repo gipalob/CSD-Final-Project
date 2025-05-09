@@ -715,13 +715,13 @@ select_menu_bar:
     OUTPUT s0, char_out
     LOAD s0, ascii_B
     OUTPUT s0, char_out
-    LOAD s0, ascii_3
+    LOAD s0, ascii_2
     OUTPUT s0, char_out
     LOAD s0, ascii_FWDSLASH
     OUTPUT s0, char_out
     LOAD s0, ascii_B
     OUTPUT s0, char_out
-    LOAD s0, ascii_4
+    LOAD s0, ascii_3
     OUTPUT s0, char_out
     LOAD s0, ascii_VBAR
     OUTPUT s0, char_out
@@ -1518,7 +1518,7 @@ start_rec: ; start recording - if cur display is record screen, btn3 pressed
 check_rec: ; check recordingDone input flag - if we're out of space
     INPUT s0, stopRecording_in ; get recording done flag from input port
     COMPARE s0, 00             ; check if flag raised
-    JUMP Z, wait_buttons  ; if flag wasn't raised go back to wait_buttons
+    JUMP Z, check_rec_done  ; if flag wasn't raised go back to wait_buttons
                             ; else:
     LOAD s6, FF             ; set s6 to FF - recording was stopped by system, not user
     JUMP stop_save_rec      ; go to stop_save_rec to stop recording
@@ -1623,6 +1623,10 @@ wait_buttons: ; function that will wait for button presses - only cal handler af
     INPUT sB, buttons ; pre-load s0 with button input
     FETCH s2, (s1) ; load current display number into s2
 wait_buttons_loop:
+    ; every iteration of waiting - 
+    COMPARE s2, 02         ; check if current display is record screen
+    JUMP Z, check_rec      ; if it is, jump to check_rec to check stopRecording inp flag
+check_rec_done: ; for check_rec to jump back to if no flag
     LOAD s0, 00 ; set s0 to 0 - this will be used to check if any buttons are pressed
     ADD s0, sB ; set s0 to old button input from last loop
     INPUT sB, buttons
@@ -1647,10 +1651,6 @@ wait_buttons_loop:
     TEST s0, s1
     JUMP NZ, btn3Pressed
 
-    ; if no buttons pressed,
-    COMPARE s2, 02         ; check if current display is record screen
-    JUMP Z, check_rec      ; if it is, jump to check_rec to check stopRecording inp flag
-                           ; else, 
     JUMP wait_buttons_loop ; no button pressed, loop back
 
 
