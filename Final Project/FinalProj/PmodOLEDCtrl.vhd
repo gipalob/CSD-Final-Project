@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------------------
 -- Company: Digilent Inc.
 -- Engineer: Ryan Kim
--- 
+-- 			Modified by Ben Gipalo, Amber Nguyen, Logan White to support 512-bit display data input
 -- Create Date:    14:35:33 10/10/2011 
 -- Module Name:    PmodOLEDCtrl - Behavioral 
 -- Project Name:   PmodOLED Demo

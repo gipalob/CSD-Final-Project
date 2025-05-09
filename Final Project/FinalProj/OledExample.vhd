@@ -1,6 +1,7 @@
 ----------------------------------------------------------------------------------
 -- Company: Digilent Inc.
 -- Engineer: Ryan Kim
+-- 			Modified by Ben Gipalo, Amber Nguyen, Logan White to support 512-bit display data input
 -- 
 -- Create Date:    11:50:03 10/24/2011 
 -- Module Name:    OledExample - Behavioral 

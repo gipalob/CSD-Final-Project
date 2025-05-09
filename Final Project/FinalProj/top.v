@@ -62,11 +62,6 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	input	[6:0]	SW; // Only 7 switches instead of 8 as in Anvyl_Master_UCF SW[0] is assigned to net reset
 	input	[3:0]	BTN;
 	output	[5:0]	LED;
-	
-	// RS232 Lines
-	//input			rs232_rx;
-	//output			rs232_tx;
-	// End top level I/O
 
 	// PicoBlaze Data Lines
 	wire	[7:0]	pb_port_id;
@@ -78,16 +73,6 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	wire			pb_reset;
 	wire			pb_interrupt;
 	wire			pb_int_ack;
-	
-	// UART wires
-	// wire			write_to_uart;
-	// wire			uart_buffer_full;
-	// wire			uart_data_present;
-	// reg				read_from_uart;
-	// wire			uart_reset;
-	// UART Data Lines
-	// TX does not need a wire, as it is fed directly by pb_out_port
-	// wire	[7:0]	uart_rx_data;
 
 	// Custom Picoblaze I/O - Input expected behavior, copied from program.psm: 
 	// INPUT EXPECTED BEHAVIOR:
@@ -149,16 +134,11 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	wire [15:0] audio_out;
 	wire [1:0] sample_end;
 	wire [1:0] sample_req;	
-	// // LED wires
-	// wire write_to_leds;
-	// wire led_reset;
-	// assign led_reset = reset; // LED driver expects active high reset, so we just tie it to the same reset as the rest of the system
-	
 
 	wire [25:0] max_ram_address;
 	// Instantiate RAM Interface
 	ram_interface_wrapper ramControl(
-			.address(address),
+		.address(address),
         .data_in(data_in),
         .write_enable(write_enable),
         .read_request(read_request),
@@ -197,7 +177,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		// Clock out ports
 		.CLK_OUT1(clk_100MHz),		// OUT - 100MHz
 		// Status and control signals
-		.RESET(reset),// IN
+		.RESET(reset),
 		.LOCKED(PLL_LOCKED2),
 		.CLK_VALID(LED[5])         // LED[5] indicates 37.5MHz->100MHz conversion is valid
 	);    
@@ -267,41 +247,10 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 		.PBstopRecording(stopRecording) // 8-bit flag to indicate that the user has pressed the stop recording button      - in to SC
 	);
 
-
-	// LED Driver and control logic - not needed?
-	// LED driver expects ACTIVE-HIGH reset - provided by SW[0]
-	// led_driver_wrapper led_driver (
-	// 	.led_value(pb_out_port),
-	// 	.leds(LED),
-	// 	.write_to_leds(write_to_leds),
-	// 	.reset(led_reset),
-	// 	.clk(CLK)
-	// );
-
-	
-	// UART and control logic - not used in our implementation?
-	// UART expects ACTIVE-HIGH reset - provided by SW[0] with renamed net "reset"
-	// assign uart_reset = reset;
-	// rs232_uart UART (
-	// 	.tx_data_in(pb_out_port), // The UART only accepts data from PB, so we just tie the PB output to the UART input.
-	// 	.write_tx_data(write_to_uart), // Goes high when PB sends write strobe and PORT_ID is the UART write port number
-	// 	.tx_buffer_full(uart_buffer_full),
-	// 	.rx_data_out(uart_rx_data),
-	// 	.read_rx_data_ack(read_from_uart),
-	// 	.rx_data_present(uart_data_present),
-	// 	.rs232_tx(rs232_tx),
-	// 	.rs232_rx(rs232_rx),
-	// 	.reset(uart_reset),
-	// 	.clk(CLK)
-	// );	
-
-
     //inst OLED screen - should (fingers crossed) be a verilog black box / stub for the imported netlist generated from VHDL project.
 	reg [511:0] new_oled_data;
 	reg [6:0] buffer_idx;
 	
-	//assign oled_reset = reset; // OLED controller expects active high reset, so we just tie it to the same reset as the rest of the system
-	// currently seems to be generating errors about clock and RST input. unsure why 5/4/25
 	wire oled_reset;
 	assign oled_reset = reset;
     PmodOLEDCtrl oled_inst(
@@ -368,9 +317,6 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 
 				//INPUTS TO PICOBLAZE
 				8'h00: pb_in_port <= SW;
-				// 8'h02: pb_in_port <= uart_rx_data;
-				// 8'h04: pb_in_port <= {7'b0000000,uart_data_present};
-				// 8'h05: pb_in_port <= {7'b0000000,uart_buffer_full};
 				8'h06: pb_in_port <= {4'b0000, numAudioFiles};
 				8'h07: pb_in_port <= curVolumeLevel;
 				8'h08: pb_in_port <= stopRecording ? 8'hFF : 8'h00;
@@ -405,15 +351,6 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 					buffer_idx <= 0;
 				end
 			end
-
-			// Set up acknowledge/enable signals.
-			//
-			// Some modules, such as the UART, need confirmation that the data
-			// has been read, since it needs to push it off the queue and make
-			// the next byte available. This logic will set the 'read_from'
-			// signal high for corresponding ports, as needed. Most input
-			// ports will not need this.
-			// read_from_uart <= pb_read_strobe & (pb_port_id == 8'h04);
 		end
 	end
 
