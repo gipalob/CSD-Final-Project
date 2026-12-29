@@ -1,0 +1,11 @@
+name: simulation
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: python3 sim/run.py
+      - run: python3 sim/mutants.py
+      - run: python3 sim/wav_demo.py
