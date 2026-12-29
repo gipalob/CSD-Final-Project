@@ -199,6 +199,12 @@ module top_tb;
             fd = $fopen(outfile, "w");
             for (i = n0; i < dut.audioSystem.out_n; i = i + 1) $fdisplay(fd, "%h", dut.audioSystem.left[i]);
             $fclose(fd);
+            if ($value$plusargs("mem=%s", outfile)) begin    // what reached DDR2
+                fd = $fopen(outfile, "w");
+                for (i = 0; i < dut.ramControl.writes && i < len; i = i + 1)
+                    $fdisplay(fd, "%h", dut.ramControl.mem[i][15:0]);
+                $fclose(fd);
+            end
         end
         else check(0, "unknown case");
 

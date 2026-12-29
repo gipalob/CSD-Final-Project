@@ -9,8 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SIM = ROOT / "sim"
-RTL = "Final Project/FinalProj"
-SOURCES = ["top.v", "StateController.v", "audio/i2c_av_config.v"]
+OLD = "Final Project/FinalProj"   # layout before the repository was reorganised
+SOURCES = {  # name: (path now, path in older revisions)
+    "top.v": ("rtl/top.v", f"{OLD}/top.v"),
+    "StateController.v": ("rtl/StateController.v", f"{OLD}/StateController.v"),
+    "audio/i2c_av_config.v": ("rtl/audio/i2c_av_config.v", f"{OLD}/audio/i2c_av_config.v"),
+}
 CASES = ["record", "playback", "long", "pause", "switch", "delete", "delete_all",
          "full", "max_files", "strobe", "oled", "volume"]
 
@@ -22,11 +26,16 @@ def compile_(out, top, files):
 
 def sources(rev, tmp):
     if not rev:
-        return {f: ROOT / RTL / f for f in SOURCES}
+        return {f: ROOT / now for f, (now, _) in SOURCES.items()}
     paths = {}
-    for f in SOURCES:
-        data = subprocess.run(["git", "-C", str(ROOT), "show", f"{rev}:{RTL}/{f}"],
-                              capture_output=True, check=True).stdout
+    for f, candidates in SOURCES.items():
+        for path in candidates:
+            r = subprocess.run(["git", "-C", str(ROOT), "show", f"{rev}:{path}"], capture_output=True)
+            if r.returncode == 0:
+                break
+        else:
+            sys.exit(f"{f} not found in revision {rev}")
+        data = r.stdout
         paths[f] = tmp / pathlib.Path(f).name
         paths[f].write_bytes(hoist(data.decode()) if f == "StateController.v" else data)
     return paths
