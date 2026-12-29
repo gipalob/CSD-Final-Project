@@ -122,7 +122,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	assign new_oled_data_pres = (pb_write_strobe && (pb_port_id == 8'h17 && pb_out_port == 8'hFF))? 1'b1 : 1'b0; //raise new_oled_data_pres flag to OLED ctrl if data written to PicoBlaze outp port 17, and that data == FF
 
 	wire pb_clk, OSC_100MHz, oled_clk, clk_100MHz, systemCLK, audio_clk;
-	wire [26:0] address;
+	wire [25:0] address;
 	wire [31:0] data_in;
 	wire [31:0] data_out;
 	wire write_enable;
@@ -288,11 +288,11 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 	);	
 
 	assign AUD_MUTE = (curVolumeLevel == 8'h00) ? 1'b0 : 1'b1; //mute is active low- mute if cur volume is 0
-	assign newAudioFile = (pb_port_id == 8'h12 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //newAudioFile if written to port, else 0
-	assign delAudioFile = (pb_port_id == 8'h13) ? pb_out_port : 8'h00; //delAudioFile if written to port, else 0
-	assign playAudioFile = (pb_port_id == 8'h14) ? pb_out_port : 8'h00; //playAudioFile if written to port, else 0
-	assign delAllFiles = (pb_port_id == 8'h15 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //delAllFiles if written to port, else 0
-	assign playPause = (pb_port_id == 8'h18 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //playPause if written to port, else 0
+	assign newAudioFile = (pb_write_strobe && pb_port_id == 8'h12 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //newAudioFile if written to port, else 0
+	assign delAudioFile = (pb_write_strobe && pb_port_id == 8'h13) ? pb_out_port : 8'h00; //delAudioFile if written to port, else 0
+	assign playAudioFile = (pb_write_strobe && pb_port_id == 8'h14) ? pb_out_port : 8'h00; //playAudioFile if written to port, else 0
+	assign delAllFiles = (pb_write_strobe && pb_port_id == 8'h15 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //delAllFiles if written to port, else 0
+	assign playPause = (pb_write_strobe && pb_port_id == 8'h18 && pb_out_port == 8'hFF) ? 1'b1 : 1'b0; //playPause if written to port, else 0
 	// PB I/O selection/routing
 	// Handle PicoBlaze Output Port Logic
 	//manage picoblaze I/O ports, frame buffer writing
@@ -301,6 +301,7 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 			pb_in_port <= 0;
 			//read_from_uart <= 0;
 			new_oled_data <= 512'b0;
+			buffer_idx <= 7'd0;
 			curVolumeLevel <= 8'h08; // "50%" volume at start
 			binVolumeLevel <= 7'b1111001; //0db start vol
 		end else begin
@@ -326,19 +327,16 @@ module top( // All I/O signals below are FROM BOARD FPGA PINS, defined in Anvyl_
 
 			//Set up dynamic volume control, around 0db start val from sockit_top (1111001 for output, no control of recording vol)
 			if (pb_write_strobe && (pb_port_id == 8'h11)) begin
-				if (pb_out_port > 8'h0E) begin //if volume is greater than or equal to 15, set to 15
-					curVolumeLevel <= 8'h0F; //'decimal' value for picoblaze
-					binVolumeLevel <= 7'b1111111; // max binary volume
-				end else if (pb_out_port < 8'h01) begin //if volume is less than 1, set to 0 and raise mute flag - keep binary volume at prev val
+				// Level 0 mutes. Levels 1-14 step the codec register by one, with 8 = 0 dB (0x79);
+				// 15 and above clamp to the +6 dB maximum (0x7F).
+				if (pb_out_port >= 8'h0F) begin
+					curVolumeLevel <= 8'h0F;
+					binVolumeLevel <= 7'h7F;
+				end else if (pb_out_port == 8'h00) begin
 					curVolumeLevel <= 8'h00;
-				end else begin //else set to whatever the user has selected
-					if (pb_out_port < 8'h08) begin // if volume is decreased in ref to 0db (0db = 50% volume)
-						curVolumeLevel <= pb_out_port;
-						binVolumeLevel <= 7'b1111001 - pb_out_port[6:0]; // pb_out_port is 8 bits, so cut down to 7 bits and subtract value from 0db
-					end else begin // if volume is increased in ref to 0db (0db = 50% volume)
-						curVolumeLevel <= pb_out_port;
-						binVolumeLevel <= 7'b1111001 + pb_out_port[6:0]; // pb_out_port is 8 bits, so cut down to 7 bits and add value to 0db
-					end
+				end else begin
+					curVolumeLevel <= pb_out_port;
+					binVolumeLevel <= 7'd113 + pb_out_port[6:0];
 				end
 			end
 
