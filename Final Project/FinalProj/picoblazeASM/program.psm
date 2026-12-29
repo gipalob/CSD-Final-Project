@@ -1499,7 +1499,8 @@ stop_save_rec:
     JUMP Z, wait_buttons       ; if not recording, go back to wait_buttons
                                     ; otherwise, stop recording
     LOAD s5, FF                     ; set s5 to 0 - recording is done       
-    OUTPUT s5, newAudioFlag_out     ; set newAudioFlag_out to 0x00 - hold LOW while we're not recording
+    OUTPUT s5, newAudioFlag_out     ; a write of 0xFF toggles recording, so this stops it
+    LOAD s5, 00                     ; no longer recording: allow the next start
     JUMP record_control
 
     
